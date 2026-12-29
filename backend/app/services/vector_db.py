@@ -7,7 +7,7 @@ with an in-memory fallback) and Okapi BM25 lexical reranking.
 import logging
 import re
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from ..config import CACHE_MAX_SIZE, CACHE_TTL_SECONDS, CHROMA_DIR
 from .cache import TTLCache
@@ -33,7 +33,7 @@ def safe_collection_name(video_id: str) -> str:
 
 
 class ChronoVectorStore:
-    def __init__(self, storage_dir: Optional[Path] = None):
+    def __init__(self, storage_dir: Path | None = None):
         self.storage_dir = storage_dir or CHROMA_DIR
         self.client = None
         self.memory_store: TTLCache[list[dict[str, Any]]] = TTLCache(
@@ -69,7 +69,7 @@ class ChronoVectorStore:
         vectors = [tokenize_and_vectorize(c.get("text", "")) for c in chunks]
         self.memory_store.set(
             video_id,
-            [{**c, "vector": vec} for c, vec in zip(chunks, vectors)],
+            [{**c, "vector": vec} for c, vec in zip(chunks, vectors, strict=True)],
         )
 
         collection = self.get_or_create_collection(video_id)
@@ -107,7 +107,7 @@ class ChronoVectorStore:
         max_bm25 = max(bm25_scores) if bm25_scores else 0.0
 
         reranked: list[dict[str, Any]] = []
-        for cand, bm25 in zip(candidates, bm25_scores):
+        for cand, bm25 in zip(candidates, bm25_scores, strict=True):
             norm_bm25 = (bm25 / max_bm25) if max_bm25 > 0.0 else 0.0
             dense_sim = float(cand.get("dense_similarity", 0.0))
             hybrid = HYBRID_DENSE_WEIGHT * dense_sim + HYBRID_BM25_WEIGHT * norm_bm25
