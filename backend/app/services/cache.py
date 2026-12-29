@@ -3,7 +3,7 @@
 import threading
 import time
 from collections import OrderedDict
-from typing import Any, Generic, Optional, TypeVar
+from typing import Any, Generic, TypeVar
 
 T = TypeVar("T")
 
@@ -22,7 +22,7 @@ class TTLCache(Generic[T]):
         for k in expired_keys:
             self._data.pop(k, None)
 
-    def get(self, key: str, default: Optional[T] = None) -> Optional[T]:
+    def get(self, key: str, default: T | None = None) -> T | None:
         with self._lock:
             now = time.monotonic()
             item = self._data.get(key)
