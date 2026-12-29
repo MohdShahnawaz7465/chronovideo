@@ -1,0 +1,27 @@
+[project]
+name = "chronovideo"
+version = "1.1.0"
+description = "Time-indexed lecture search, adaptive chapter clustering, hybrid RAG, and ruled notebook PDF export."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+exclude = ["frontend", ".venv", "venv", "data", "backend/data"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501", "B008"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q --strict-markers"
+
+[tool.mypy]
+python_version = "3.10"
+ignore_missing_imports = true
+warn_unused_ignores = true
+exclude = ["tests", "frontend"]
