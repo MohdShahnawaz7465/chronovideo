@@ -10,14 +10,14 @@ import re
 import shutil
 import subprocess
 import tempfile
-from typing import Any, Optional
+from typing import Any
 
 from ..config import (
     GROQ_API_KEY,
     GROQ_WHISPER_MODEL,
-    UPLOAD_DIR as CONFIG_UPLOAD_DIR,
     is_configured_key,
 )
+from ..config import UPLOAD_DIR as CONFIG_UPLOAD_DIR
 from .ingestion import format_seconds, group_into_temporal_chunks
 from .ml_clustering import detect_topic_chapters
 
@@ -53,7 +53,7 @@ def get_groq_api_key() -> str:
     return key if is_configured_key(key) else ""
 
 
-def get_ffmpeg_path() -> Optional[str]:
+def get_ffmpeg_path() -> str | None:
     """Returns path to ffmpeg binary from PATH or imageio-ffmpeg."""
     sys_ffmpeg = shutil.which("ffmpeg")
     if sys_ffmpeg:
