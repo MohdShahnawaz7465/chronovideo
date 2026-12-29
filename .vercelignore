@@ -1,0 +1,5 @@
+# Vercel hosts only the static frontend and proxies /api/* to Render.
+# Ignore backend, tests, and Python packaging files so FastAPI auto-detection does not trigger.
+/*
+!frontend/
+!vercel.json
