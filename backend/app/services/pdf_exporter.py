@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import tempfile
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 logger = logging.getLogger("chronovideo.pdf")
 
@@ -53,7 +53,7 @@ GOOGLE_FONTS_URL = (
 )
 
 
-def find_headless_browser() -> Optional[str]:
+def find_headless_browser() -> str | None:
     """Finds available Chrome/Chromium/Edge executable for headless PDF rendering."""
     for path in BROWSER_CANDIDATES:
         if os.path.isabs(path) and os.path.exists(path):
@@ -107,7 +107,7 @@ def build_ruled_notebook_html(
     instructor: str = "Technical Course",
     style_label: str = "Detailed Notebook",
     summary: str = "",
-    sections: Optional[list[dict[str, Any]]] = None,
+    sections: list[dict[str, Any]] | None = None,
     code_snippet: str = "",
     complexity: str = "",
 ) -> str:
@@ -300,7 +300,7 @@ def render_html_to_pdf(html_content: str, output_pdf_path: str) -> bool:
             "--no-pdf-header-footer",
             tmp_html_path,
         ]
-        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=25)
+        result = subprocess.run(cmd, capture_output=True, timeout=25)
         return (
             result.returncode == 0
             and os.path.exists(output_pdf_path)
@@ -323,7 +323,7 @@ def render_ruled_notebook_pdf_reportlab(
     instructor: str = "Technical Course",
     style_label: str = "Detailed Notebook",
     summary: str = "",
-    sections: Optional[list[dict[str, Any]]] = None,
+    sections: list[dict[str, Any]] | None = None,
     code_snippet: str = "",
     complexity: str = "",
 ) -> bool:
@@ -446,7 +446,7 @@ def export_ruled_notebook_pdf(
     instructor: str = "Technical Course",
     style_label: str = "Detailed Notebook",
     summary: str = "",
-    sections: Optional[list[dict[str, Any]]] = None,
+    sections: list[dict[str, Any]] | None = None,
     code_snippet: str = "",
     complexity: str = "",
 ) -> str:
