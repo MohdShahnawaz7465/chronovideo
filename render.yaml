@@ -6,8 +6,17 @@ services:
     startCommand: python run.py
     plan: free
     autoDeploy: true
+    healthCheckPath: /api/health
     envVars:
       - key: PORT
         value: 8000
+      - key: LOG_LEVEL
+        value: INFO
+      - key: ALLOWED_ORIGINS
+        value: https://chronovideo-3u7t.vercel.app,http://localhost:8000,http://127.0.0.1:8000
+      - key: MAX_UPLOAD_MB
+        value: 50
+      - key: GEMINI_API_KEY
+        sync: false
       - key: GROQ_API_KEY
         sync: false
