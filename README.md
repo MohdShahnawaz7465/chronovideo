@@ -1,213 +1,167 @@
-# ChronoVideo ⚡
-### Time-Indexed Multimodal Video Intelligence & Semantic RAG Platform
+# ChronoVideo
 
-[![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688.svg?style=flat&logo=fastapi)](https://fastapi.tiangolo.com)
-[![ChromaDB](https://img.shields.io/badge/VectorDB-ChromaDB-fc521f.svg?style=flat)](https://www.trychroma.com)
-[![Gemini](https://img.shields.io/badge/AI_Engine-Gemini_3.8_Flash-4285F4.svg?style=flat&logo=google)](https://ai.google.dev)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg?style=flat&logo=python)](https://www.python.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Vercel Live](https://img.shields.io/badge/Live_Demo-chronovideo--3u7t.vercel.app-000000.svg?style=flat&logo=vercel)](https://chronovideo-3u7t.vercel.app)
-[![Render Backend](https://img.shields.io/badge/Backend-Render_Live-46E3B7.svg?style=flat&logo=render)](https://chronovideo.onrender.com/docs)
+**Time-indexed lecture search, adaptive chapter clustering, synchronized transcripts, and ruled notebook PDF study notes.**
 
-> 🌐 **Live Web Application:** [https://chronovideo-3u7t.vercel.app](https://chronovideo-3u7t.vercel.app)  
-> ⚡ **Cloud Backend API (Render):** [https://chronovideo.onrender.com/docs](https://chronovideo.onrender.com/docs)  
-> 
-> **Solving the Technical Video Consumption Bottleneck:**  
-> Students, researchers, and engineers spend hours manually scrubbing through 2-to-3-hour lectures searching for specific derivations, algorithmic proofs, or code walkthroughs.  
-> **ChronoVideo** ingests high-density lectures, performs temporal sliding-window vectorization, detects semantic topic change-points via unsupervised cosine distance clustering, and indexes chunks into a ChromaDB vector store. Users query in natural language to receive instant, synthesised AI answers with **interactive, zero-latency clickable timestamp anchors** (`[▶ 04:49]`) that jump the video to the exact second.
+[![CI](https://github.com/MohdShahnawaz7465/chronovideo/actions/workflows/ci.yml/badge.svg)](https://github.com/MohdShahnawaz7465/chronovideo/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
+[![ChromaDB](https://img.shields.io/badge/VectorDB-ChromaDB-fc521f)](https://www.trychroma.com)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Vercel Live](https://img.shields.io/badge/Frontend-Vercel_Live-000000?logo=vercel)](https://chronovideo-3u7t.vercel.app)
+[![Render Backend](https://img.shields.io/badge/Backend-Render_Live-46E3B7?logo=render)](https://chronovideo.onrender.com/api/health)
+
+- **Live Web App:** https://chronovideo-3u7t.vercel.app
+- **Backend Health Check:** https://chronovideo.onrender.com/api/health
+- **Interactive API Docs:** https://chronovideo.onrender.com/docs
 
 ---
 
-## 🚀 Key Highlights & Capabilities
+## What It Does
 
-- 🎯 **Sub-Second Semantic Moment Retrieval:**  
-  Ask conceptual questions (e.g. *"Where is the chain rule applied in backpropagation?"* or *"Explain how the learning rate controls step size"*). ChronoVideo retrieves the top-$K$ semantic chunks and provides timestamped citations that seek the embedded YouTube/HTML5 player in real time.
-- 🧠 **Unsupervised Machine Learning Topic Clustering:**  
-  Formulates lecture segmentation as a sequential vector change-point detection problem. Uses cosine distance gradient spikes across continuous latent embeddings to automatically divide uninterrupted lectures into coherent chapters.
-- ⚡ **2-Stage Hybrid RAG Architecture:**  
-  Combines dense vector retrieval over HNSW indexes (ChromaDB) with lexical keyword matching, synthesized via Google Gemini 3.8 Flash (with resilient algorithmic heuristics fallback for offline environments).
-- 📜 **Live Synchronized Transcript Drawer:**  
-  Interactive, synchronized transcript stream with active sentence glowing as the lecture progresses, complete with dual-action jump triggers (in-player jump or external deep-link).
-- 📝 **Authentic Ruled Notebook & 1-Click PDF Export:**  
-  Generates real student-style ruled notebook study notes with red margin lines, blue ruling, timestamp badges, formula callout boxes, and print-ready vector PDF downloads (`POST /api/export-notes-pdf`).
-- 🌐 **Multi-Language Lecture Notes Engine:**  
-  Instant AI translation into 10 languages (English default, Hinglish, हिन्दी, Español, Français, Deutsch, 日本語, বাংলা, தமிழ், తెలుగు) preserving code, LaTeX equations, and timestamp anchors.
-- 📁 **Offline File Support (PDF Slides & Media):**  
-  Drop professor slides (`.pdf`) or recorded lecture audio/video (`.mp4`, `.mp3`, `.mkv`, `.webm`) processed locally with Groq Whisper large-v3-turbo and PyMuPDF.
-- 📱 **100% Mobile Responsive & Zero-Overflow UI:**  
-  Tested and audited across mobile (360px–480px), tablet (768px), and 4K desktop displays with fluid typography and dark mode aesthetic.
+ChronoVideo turns long technical lectures (YouTube URLs, uploaded PDF slide decks, or recorded audio/video files) into a searchable study workspace:
+
+- **Hybrid timestamp search:** Retrieves the most relevant 35–45 s segments using deterministic 384-dim BLAKE2b feature-hashing vectors (ChromaDB) reranked with Okapi BM25, returning clickable `[MM:SS]` citations that seek the embedded player.
+- **Adaptive chapter clustering:** Detects topic transitions via consecutive cosine distance change-points ($\mathcal{D}(t, t+1) > \mu_{\mathcal{D}} + \alpha \sigma_{\mathcal{D}}$) with keyword-based fallback titles.
+- **Multi-mode study notes, quizzes & flashcards:** Generates `detailed`, `asis`, and `short` notes via **Gemini** (or **Groq** fallback) with Pydantic JSON validation, plus honest transcript-grounded extractive fallbacks when API keys are omitted.
+- **Multi-language notes:** Adapts notes into 10 languages (English default, Hinglish, Hindi, Spanish, French, German, Japanese, Bengali, Tamil, Telugu) via Groq while preserving code, formulas, and timestamps.
+- **Ruled notebook PDF export:** Uses headless Chromium when available (local/Docker) and automatically falls back to a pure-Python **ReportLab** A4 ruled-notebook renderer on Linux hosts like Render.
+- **Offline media & slide ingestion:** Extracts text from `.pdf` slides via PyMuPDF and transcribes `.mp3`/`.wav`/`.m4a`/`.mp4`/`.mkv`/`.webm` via `ffmpeg` + Groq Whisper (`whisper-large-v3-turbo`).
 
 ---
 
-## 🛠️ System Architecture
+## Architecture
 
-```
-                      [ YouTube URL / Technical Lecture ]
-                                       │
-                      ┌────────────────┴────────────────┐
-                      ▼                                 ▼
-              [ Spoken Stream ]                 [ Temporal Indexing ]
-        (YouTube Transcript Engine)        (Sliding Window Chunking 35-45s)
-                      │                                 │
-                      └────────────────┬────────────────┘
-                                       ▼
-                       [ Temporal Embedding Generation ]
-                          (384-dim Dense Vector Space)
-                                       │
-                      ┌────────────────┴────────────────┐
-                      ▼                                 ▼
-      [ ChromaDB Persistent Vector DB ]    [ Unsupervised ML Clustering ]
-        - HNSW Cosine Indexing               - Cosine Drift Change-Point Detection
-        - Metadata: start_sec, end_sec       - Automated Chapter Title Synthesis
-                      │                                 │
-                      │ ◄────── Semantic Query ─────────┤
-                      ▼
-          [ Top-K Context Retrieval ]
-                      │
-                      ▼
-         [ Gemini 3.8 Flash RAG Engine ]
-                      │
-                      ▼
-   [ Interactive Workspace UI: Linear Obsidian Dark Mode ]
-   ├── Clickable Timestamp Anchors [ ▶ Jump in Player (04:49) ]
-   ├── Synchronized Transcript Drawer with Auto-Scroll
-   └── KaTeX Mathematical Study Sheet Modal
+```mermaid
+flowchart LR
+  UI["Frontend SPA<br/>(index.html, styles.css, app.js)"] -->|"HTTPS /api/*"| API["FastAPI Backend<br/>(CORS, Rate Limit, Security Headers)"]
+  API --> ING["Ingestion<br/>YouTube Transcript / PyMuPDF / Whisper"]
+  ING --> CH["Temporal Chunking<br/>(~35-45s windows)"]
+  CH --> CL["Adaptive Change-Point Clustering<br/>(BLAKE2b 384-dim + cosine drift)"]
+  CH --> VDB["ChromaDB + In-Memory TTLCache<br/>(384-dim hash + BM25 rerank)"]
+  VDB --> RAG["RAG Synthesizer<br/>(Gemini → Groq → Extractive fallback)"]
+  RAG --> PDF["PDF Exporter<br/>(Chromium → ReportLab fallback)"]
 ```
 
----
+### Honest Mode Matrix (Live AI vs. Offline Fallback)
 
-## 📚 Machine Learning Formulation
-
-### 1. Unsupervised Temporal Chapter Boundary Detection
-Let $V = [\mathbf{v}_1, \mathbf{v}_2, \dots, \mathbf{v}_T]$ represent sequential $d$-dimensional sentence embedding vectors for consecutive temporal windows $t \in [1, T]$ of duration $\Delta t \approx 40\text{s}$.
-
-The conceptual drift between consecutive temporal segments is modeled by the Cosine Distance:
-$$\mathcal{D}(t, t+1) = 1 - \frac{\mathbf{v}_t \cdot \mathbf{v}_{t+1}}{\|\mathbf{v}_t\|_2 \|\mathbf{v}_{t+1}\|_2}$$
-
-A lecture chapter transition $\tau^*$ is registered whenever the temporal rate of change exceeds an adaptive moving threshold:
-$$\tau^* = \{ t \mid \mathcal{D}(t, t+1) > \mu_{\mathcal{D}} + \alpha \cdot \sigma_{\mathcal{D}} \}$$
-where $\mu_{\mathcal{D}}$ and $\sigma_{\mathcal{D}}$ are the mean and standard deviation of conceptual drift across the lecture, and $\alpha$ is a sensitivity hyperparameter ($0.4 \le \alpha \le 0.8$).
-
-### 2. Hybrid RAG Retrieval Score
-Given a user query $q$, the ranking score for candidate temporal chunk $c_i$ balances dense semantic similarity and term specificity:
-$$\text{Score}(q, c_i) = \lambda \cdot \cos(\mathbf{e}_q, \mathbf{e}_{c_i}) + (1 - \lambda) \cdot \text{BM25}(q, c_i)$$
+| Capability | With API Key Configured | Without API Key / Offline |
+| --- | --- | --- |
+| **Vector + lexical search** | 384-dim deterministic BLAKE2b hashing + BM25 | Same (100% local & deterministic) |
+| **Answer synthesis** | Gemini (`GEMINI_API_KEY`) → Groq fallback (`source: gemini_rag` / `groq_rag`) | Top-ranked transcript excerpt (`source: extractive_fallback`, `is_fallback: true`) |
+| **Study notes, quiz & flashcards** | LLM JSON validated with Pydantic | Grounded directly in indexed chapters/segments (`is_fallback: true`) |
+| **Language translation** | Groq (`GROQ_API_KEY`) with Pydantic validation | Returns English notes (`translation_fallback: true`) |
+| **Audio / video transcription** | `ffmpeg` + Groq Whisper (`GROQ_API_KEY`) | Returns HTTP 500 with configuration error |
+| **Ruled PDF export** | Chromium (if installed) → ReportLab | Pure-Python ReportLab A4 ruled notebook PDF |
 
 ---
 
-## 📂 Project Structure
+## Project Structure
 
-```
+```text
 chronovideo/
 ├── backend/
 │   ├── app/
-│   │   ├── api/
-│   │   │   └── router.py          # FastAPI Endpoints (/api/index, /api/search, /api/generate-notes)
+│   │   ├── api/router.py               # REST endpoints, upload limits, path checks, PDF cleanup
 │   │   ├── services/
-│   │   │   ├── ingestion.py       # YouTube Transcript & Temporal Window Chunking
-│   │   │   ├── ml_clustering.py   # Unsupervised Cosine Change-Point Clustering
-│   │   │   ├── vector_db.py       # ChromaDB Persistent Storage & HNSW Indexing
-│   │   │   └── rag_synthesizer.py # Gemini 3.8 Flash RAG & LaTeX Note Generator
-│   │   ├── config.py              # Centralized Settings & Environment Paths
-│   │   └── main.py                # FastAPI ASGI App & Static File Mounts
-│   ├── data/
-│   │   └── chroma_storage/        # Persistent Local Vector Store (Git-Ignored)
-│   ├── .env.example               # Example Configuration File
-│   └── .env                       # Local Secrets (Ignored)
+│   │   │   ├── cache.py                # Thread-safe TTLCache & SlidingWindowRateLimiter
+│   │   │   ├── file_processor.py       # PDF (PyMuPDF) & audio/video (ffmpeg + Whisper)
+│   │   │   ├── ingestion.py            # YouTube ID parser, oEmbed, transcript chunking
+│   │   │   ├── language_adapter.py     # Multi-language Groq adapter + Pydantic schema
+│   │   │   ├── ml_clustering.py        # BLAKE2b 384-dim vectors, BM25, change-point clustering
+│   │   │   ├── pdf_exporter.py         # Chromium HTML-to-PDF + ReportLab ruled fallback
+│   │   │   ├── rag_synthesizer.py      # Gemini/Groq HTTPS RAG + notes/quiz/flashcards
+│   │   │   └── vector_db.py            # ChromaDB HNSW + hybrid BM25 reranker
+│   │   ├── config.py                   # python-dotenv config & structured logging
+│   │   └── main.py                     # FastAPI app, CORS, security headers, rate limiter
+│   └── .env.example
 ├── frontend/
-│   └── index.html                 # Linear-Style Dark Obsidian Single-Page Application
-├── requirements.txt               # Production Python Dependencies
-├── run.py                         # Single-Command Application Launcher
-└── README.md                      # Comprehensive Architecture & Interview Documentation
+│   ├── index.html                      # Semantic HTML, SEO/OG tags, SVG favicon, ARIA, KaTeX
+│   ├── styles.css                      # Warm dark-mode design system
+│   └── app.js                          # Player sync, transcript, search, notes, PDF export
+├── tests/                              # pytest unit, security & API integration tests
+├── .github/workflows/ci.yml            # Ruff + pytest + node --check + pip-audit
+├── Dockerfile                          # python:3.12-slim + ffmpeg, non-root user, HEALTHCHECK
+├── docker-compose.yml                  # Persistent volume for chroma_storage & uploads
+├── pyproject.toml                      # Ruff, pytest, and mypy configuration
+├── render.yaml                         # Render deployment blueprint (healthCheckPath set)
+├── vercel.json                         # Vercel static + /api/* proxy rewrites
+└── run.py                              # Portable server entrypoint
 ```
 
 ---
 
-## ⚡ Quickstart Guide
+## API Reference
 
-### 1. Clone & Set Up Environment
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/health`, `/status`, `/api/health`, `/api/status` | JSON health check (`pdf_backend`, key status, retrieval method) |
+| `POST` | `/api/index` | Ingest, cluster, and index a YouTube URL or 11-char ID |
+| `POST` | `/api/upload-file` | Upload `.pdf` or audio/video (size-capped, extension-checked) |
+| `GET` | `/api/files/{file_name}` | Safely serve uploaded files (path-traversal protected) |
+| `GET` | `/api/suggestions` | Autocomplete queries for an indexed lecture |
+| `POST` | `/api/search` | Hybrid BLAKE2b + BM25 search with RAG synthesis |
+| `POST` | `/api/generate-notes` | Generate `detailed`, `asis`, or `short` study notes |
+| `GET` / `POST` | `/api/export-notes-pdf` | Download A4 ruled notebook PDF (auto-deletes temp file) |
+| `POST` | `/api/generate-quiz` | Generate 4-question lecture-grounded quiz |
+| `POST` | `/api/generate-flashcards` | Generate active-recall concept flashcards |
+| `GET` | `/api/languages` | List supported note translation languages |
+| `GET` | `/api/sample-lectures` | List curated sample lectures |
+
+---
+
+## Quickstart (Local)
+
 ```bash
-# Clone the repository
-git clone https://github.com/<your-username>/chronovideo.git
+git clone https://github.com/MohdShahnawaz7465/chronovideo.git
 cd chronovideo
 
-# Create a virtual environment (optional but recommended)
-python -m venv venv
-venv\Scripts\activate      # On Windows
-# source venv/bin/activate # On macOS/Linux
-```
+python -m venv .venv
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+# macOS / Linux:      source .venv/bin/activate
 
-### 2. Install Dependencies
-```bash
 pip install -r requirements.txt
-```
-
-### 3. Configure API Keys (Optional)
-Copy `.env.example` to `backend/.env`:
-```bash
-cp backend/.env.example backend/.env
-```
-Add your Google Gemini API key to `backend/.env` for optimal synthesis (the system automatically falls back to deterministic extraction if no key is provided).
-
-### 4. Launch the Platform
-```bash
+cp backend/.env.example backend/.env   # Optional: add GEMINI_API_KEY / GROQ_API_KEY
 python run.py
 ```
-Open your browser at:
-- 🌐 **Production Web Platform (Vercel):** [https://chronovideo-3u7t.vercel.app](https://chronovideo-3u7t.vercel.app)
-- **Local Dev Server:** [http://localhost:8000](http://localhost:8000)
-- **Interactive Swagger Docs:** [http://localhost:8000/docs](http://localhost:8000/docs)
 
----
+Open http://localhost:8000 (API docs at http://localhost:8000/docs).
 
-## 🚢 Deployment Guide (GitHub, Vercel & Cloud)
+## Running with Docker
 
-### 1. Push Code to GitHub
 ```bash
-# Initialize and push to your new GitHub repository
-git remote add origin https://github.com/<your-username>/chronovideo.git
-git branch -M main
-git push -u origin main
+docker compose up --build
 ```
 
-### 2. Deploy Full-Stack to Render / Railway / Fly.io (Recommended)
-Because ChronoVideo uses FastAPI, ChromaDB, and speech models, it runs as a persistent service:
-1. Connect your GitHub repository to **[Render](https://render.com)** or **[Railway](https://railway.app)**.
-2. Select **Python Web Service**.
-3. **Build Command:** `pip install -r requirements.txt`
-4. **Start Command:** `python run.py`
-5. Under Environment Variables, add:
-   - `GROQ_API_KEY`: *(your groq key for ultra-fast Whisper & Qwen translation)*
-   - `PORT`: `8000` (or let Render set it automatically)
+The container installs `ffmpeg`, runs as a non-root user, persists `backend/data` in a Docker volume, and configures a health check against `/api/health`.
 
-### 3. Deploy Frontend on Vercel
-1. Import repository on **[Vercel](https://vercel.com)**.
-2. The included `vercel.json` automatically routes static traffic to `/frontend/index.html`.
-3. To proxy `/api/*` requests to your hosted backend, add your backend URL in `vercel.json` rewrites.
+## Testing & Linting
+
+```bash
+pip install -r requirements-dev.txt
+ruff check backend tests run.py
+pytest -v
+node --check frontend/app.js
+```
+
+All tests run offline without live API keys or internet access.
 
 ---
 
-## 💼 Resume Bullets (For Day-1 Placements)
+## Known Limitations & Roadmap
 
-> **ChronoVideo | Time-Indexed Multimodal Video Intelligence & Semantic RAG Platform**  
-> *Tech Stack: Python, FastAPI, ChromaDB, Gemini 3.8 Flash, YouTube API, NumPy, HTML5/CSS3*
->
-> - Architected a high-throughput video intelligence platform that converts multi-hour technical lectures into time-indexed semantic vector spaces with **sub-second retrieval latency**.
-> - Formulated an **unsupervised temporal clustering algorithm** using cosine distance change-point detection across sequential sentence embeddings to automatically partition uninterrupted lectures into structured chapters.
-> - Implemented a **2-Stage Hybrid RAG pipeline** using ChromaDB HNSW indexing and Gemini 3.8 Flash to synthesize natural language explanations paired with **actionable timestamp anchors** (`[▶ MM:SS]`).
-> - Engineered an interactive dark obsidian web interface with an embedded YouTube IFrame API integration, featuring programmatic dual-action playback seek (`player.seekTo()`) and live transcript synchronization.
+- **Retrieval model:** Current vector retrieval uses deterministic 384-dim BLAKE2b signed feature hashing + BM25 to stay lightweight on 512 MB free-tier hosts. Next milestone: pluggable dense neural embeddings (Gemini Embeddings or `sentence-transformers`).
+- **Render free-tier persistence:** Ephemeral local disk resets `chroma_storage/` and `uploads/` on redeploy/sleep. Move to persistent disk / S3 + managed vector storage for durable multi-user state.
+- **UI wiring:** `/api/generate-quiz`, `/api/generate-flashcards`, and `/api/languages` are implemented on the backend; integrating interactive Quiz and Flashcard tabs + demo GIF preview into `frontend/` is next on the roadmap.
+- **ReportLab multi-script fonts:** Non-Latin scripts (Devanagari, Bengali, Tamil, Telugu, Japanese) render cleanly via Chromium/Noto Sans webfonts; adding bundled TTF fonts for ReportLab fallback is planned.
 
 ---
 
-## 🎓 Viva & Technical Interview Cheat-Sheet
+## Contributing & Security
 
-| Interview Question | How to Answer |
-| :--- | :--- |
-| **Why use temporal sliding windows instead of single sentences?** | Single sentences lack contextual semantics (e.g. *"This means that..."* has zero meaning alone). A 35–45 second sliding window encapsulates complete mathematical steps or algorithmic ideas while maintaining pinpoint timestamp precision. |
-| **How does unsupervised clustering detect chapter changes?** | Adjacent temporal windows within the same topic share high cosine similarity ($\ge 0.85$). When an instructor pivots (e.g., from Gradient Descent theory to Code Implementation), the cosine distance between consecutive vectors spikes, indicating a change-point boundary. |
-| **Why ChromaDB over a traditional relational database?** | Traditional databases cannot compute nearest-neighbor distance metrics across high-dimensional latent vectors. ChromaDB provides persistent HNSW (Hierarchical Navigable Small World) graph indexing with $O(\log N)$ query complexity. |
-| **What happens if the Gemini API rate limit is exceeded?** | The platform incorporates an intelligent fallback mechanism: it ranks top-$K$ chunks via vector similarity and extracts high-confidence timestamped sentence boundaries algorithmically, ensuring 100% uptime. |
+- See [CONTRIBUTING.md](CONTRIBUTING.md) for local dev and PR standards.
+- See [SECURITY.md](SECURITY.md) for reporting vulnerabilities and the built-in safeguards.
+- See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
----
+## License
 
-## 📄 License
 Released under the [MIT License](LICENSE).
