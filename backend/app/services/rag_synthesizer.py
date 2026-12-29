@@ -9,7 +9,7 @@ import json
 import logging
 import os
 import re
-from typing import Any, Optional
+from typing import Any
 
 import requests
 from pydantic import BaseModel, Field, ValidationError
@@ -133,7 +133,7 @@ def call_groq_chat(prompt: str, timeout_sec: int = 15, json_mode: bool = False) 
         return ""
 
 
-def _call_llm(prompt: str, timeout_sec: int = 12, json_mode: bool = False) -> tuple[str, Optional[str]]:
+def _call_llm(prompt: str, timeout_sec: int = 12, json_mode: bool = False) -> tuple[str, str | None]:
     """Tries Gemini first, then Groq. Returns (text, provider_name)."""
     text = call_gemini_api(prompt, timeout_sec=timeout_sec, json_mode=json_mode)
     if text:
