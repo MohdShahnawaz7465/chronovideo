@@ -1,40 +1,86 @@
-"""
-ChronoVideo - Main Application Entrypoint
-FastAPI server serving the REST API and the Frontend Workspace.
+"""ChronoVideo — Main Application Entrypoint.
+
+FastAPI server serving the hardened REST API and static frontend workspace.
 """
 
-import os
+import io
+import logging
 import sys
-from pathlib import Path
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse
 
-from .config import APP_TITLE, APP_VERSION, APP_DESCRIPTION, FRONTEND_DIR, PORT, HOST
-from .api.router import router
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from .api.router import build_health_payload, router
+from .config import (
+    ALLOWED_ORIGINS,
+    APP_DESCRIPTION,
+    APP_TITLE,
+    APP_VERSION,
+    FRONTEND_DIR,
+    HOST,
+    PORT,
+    RATE_LIMIT_PER_MINUTE,
+    configure_logging,
+)
+from .services.cache import SlidingWindowRateLimiter
+
+configure_logging()
+logger = logging.getLogger("chronovideo.main")
 
 app = FastAPI(
     title=APP_TITLE,
     version=APP_VERSION,
-    description=APP_DESCRIPTION
+    description=APP_DESCRIPTION,
 )
 
-# CORS Middleware
+# Restrict CORS explicitly (never pair allow_origins=['*'] with allow_credentials=True)
+allow_credentials = "*" not in ALLOWED_ORIGINS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=allow_credentials,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
-# Include API Router
+rate_limiter = SlidingWindowRateLimiter(limit_per_minute=RATE_LIMIT_PER_MINUTE)
+
+
+@app.middleware("http")
+async def security_and_rate_limit_middleware(request: Request, call_next):
+    path = request.url.path
+    # Rate-limit expensive API endpoints while keeping health checks always reachable
+    if path.startswith("/api/") and path not in ("/api/health", "/api/status", "/api/languages", "/api/sample-lectures"):
+        client_ip = request.client.host if request.client else "unknown"
+        allowed, retry_after = rate_limiter.allow(client_ip)
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Too many requests. Please slow down."},
+                headers={"Retry-After": str(retry_after)},
+            )
+
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    return response
+
+
 app.include_router(router)
 
-# Mount Frontend static files
 if FRONTEND_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
+
+
+@app.get("/health")
+@app.get("/status")
+def root_health():
+    """Returns JSON health check status (never HTML)."""
+    return build_health_payload()
 
 
 @app.get("/")
@@ -42,45 +88,35 @@ if FRONTEND_DIR.exists():
 @app.get("/workspace")
 @app.get("/detail")
 @app.get("/details")
-@app.get("/health")
-@app.get("/status")
-async def serve_index():
+def serve_index():
     """Serves the ChronoVideo frontend workspace."""
     index_file = FRONTEND_DIR / "index.html"
     if index_file.exists():
         return FileResponse(index_file)
-    return {
-        "status": "online",
-        "service": APP_TITLE,
-        "docs": "/docs",
-        "frontend": "index.html pending"
-    }
+    return {"status": "online", "service": APP_TITLE, "docs": "/docs"}
 
 
 @app.exception_handler(404)
-async def not_found_handler(request, exc):
-    """Catch-all for frontend paths so users never see 'detail: Not Found'."""
-    if not request.url.path.startswith("/api/"):
+async def not_found_handler(request: Request, _exc):
+    """SPA fallback for frontend routes; strict JSON 404 for /api/* and /static/*."""
+    path = request.url.path
+    if not path.startswith(("/api/", "/static/")):
         index_file = FRONTEND_DIR / "index.html"
         if index_file.exists():
             return FileResponse(index_file)
     return JSONResponse(status_code=404, content={"detail": "Not Found"})
 
 
-def run():
+def run() -> None:
     import uvicorn
+
     if sys.platform == "win32":
-        import io
         if hasattr(sys.stdout, "buffer"):
             sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
         if hasattr(sys.stderr, "buffer"):
             sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
 
-    print(f"\n{'='*70}")
-    print(f"   [ChronoVideo Platform is LIVE]")
-    print(f"   Web Workspace: http://localhost:{PORT}")
-    print(f"   API Swagger Docs: http://localhost:{PORT}/docs")
-    print(f"{'='*70}\n")
+    logger.info("ChronoVideo starting on http://%s:%s (docs at /docs)", HOST, PORT)
     uvicorn.run("backend.app.main:app", host=HOST, port=PORT, reload=False)
 
 
