@@ -1,93 +1,147 @@
-"""
-ChronoVideo - API Router
-Exposes REST endpoints for indexing, semantic search, chapter discovery, and notes generation.
+"""ChronoVideo — API Router.
+
+Exposes REST endpoints for indexing, hybrid semantic search, chapter discovery, study notes,
+ruled notebook PDF export, quizzes, flashcards, and offline file uploads.
 """
 
+import logging
 import os
 import re
-import uuid
-import shutil
 import tempfile
-from fastapi import APIRouter, HTTPException, Query, UploadFile, File
+import uuid
+from pathlib import Path
+from typing import Any, Optional
+
+from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from typing import List, Dict, Any, Optional
 
-from ..services.ingestion import extract_youtube_id, fetch_video_transcript, get_youtube_metadata
-from ..services.ml_clustering import detect_topic_chapters
-from ..services.vector_db import vector_store
+from ..config import (
+    APP_VERSION,
+    CACHE_MAX_SIZE,
+    CACHE_TTL_SECONDS,
+    GEMINI_API_KEY,
+    GROQ_API_KEY,
+    MAX_UPLOAD_BYTES,
+    MAX_UPLOAD_MB,
+    is_configured_key,
+)
+from ..services.cache import TTLCache
 from ..services.file_processor import (
-    process_uploaded_pdf,
-    process_uploaded_media,
-    generate_pdf_study_notes,
-    UPLOAD_DIR,
-    PDF_EXTENSIONS,
     AUDIO_EXTENSIONS,
-    VIDEO_EXTENSIONS
+    PDF_EXTENSIONS,
+    UPLOAD_DIR,
+    VIDEO_EXTENSIONS,
+    generate_pdf_study_notes,
+    process_uploaded_media,
+    process_uploaded_pdf,
 )
+from ..services.ingestion import extract_youtube_id, fetch_video_transcript, get_youtube_metadata
+from ..services.language_adapter import adapt_notes_language
+from ..services.ml_clustering import detect_topic_chapters
+from ..services.pdf_exporter import export_ruled_notebook_pdf, get_available_pdf_backend
 from ..services.rag_synthesizer import (
-    synthesize_temporal_answer,
-    generate_lecture_study_notes,
-    generate_lecture_quiz,
     generate_lecture_flashcards,
-    generate_video_suggestions
+    generate_lecture_quiz,
+    generate_lecture_study_notes,
+    generate_video_suggestions,
+    synthesize_temporal_answer,
 )
-from ..services.pdf_exporter import (
-    build_ruled_notebook_html,
-    render_html_to_pdf
-)
-from ..services.language_adapter import (
-    adapt_notes_language,
-    LANGUAGE_DESCRIPTIONS
-)
+from ..services.vector_db import vector_store
+
+logger = logging.getLogger("chronovideo.api")
 
 router = APIRouter(prefix="/api", tags=["ChronoVideo"])
 
-# In-memory store for active video sessions
-video_cache: Dict[str, Dict[str, Any]] = {}
+# Bounded, thread-safe in-memory session cache
+video_cache: TTLCache[dict[str, Any]] = TTLCache(
+    max_size=CACHE_MAX_SIZE,
+    ttl_seconds=CACHE_TTL_SECONDS,
+)
+
+UPLOAD_CHUNK_BYTES = 1024 * 1024  # 1 MiB streaming chunks
+
+
+def _safe_unlink(path: str) -> None:
+    try:
+        if path and os.path.exists(path):
+            os.remove(path)
+    except OSError as exc:
+        logger.debug("Failed to delete temp file %s: %s", path, exc)
+
+
+def _get_or_index_session(video_id: str) -> dict[str, Any]:
+    info = video_cache.get(video_id)
+    if info is not None:
+        return info
+    data = fetch_video_transcript(video_id)
+    segments = data.get("segments", [])
+    chapters = detect_topic_chapters(segments)
+    vector_store.index_video_chunks(video_id, segments)
+    info = {
+        "metadata": data.get("metadata", {}),
+        "segments": segments,
+        "chapters": chapters,
+        "suggestions": generate_video_suggestions(data.get("metadata", {}), chapters, segments),
+        "source": data.get("source", "youtube_live_transcript"),
+        "is_synthetic_fallback": bool(data.get("is_synthetic_fallback", False)),
+        "warning": data.get("warning"),
+    }
+    video_cache.set(video_id, info)
+    return info
+
+
+def build_health_payload() -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "service": "ChronoVideo API",
+        "version": APP_VERSION,
+        "gemini_configured": is_configured_key(os.getenv("GEMINI_API_KEY", "").strip() or GEMINI_API_KEY),
+        "groq_configured": is_configured_key(os.getenv("GROQ_API_KEY", "").strip() or GROQ_API_KEY),
+        "pdf_backend": get_available_pdf_backend(),
+        "retrieval_method": "hybrid_hash384_bm25",
+    }
 
 
 @router.get("/health")
 @router.get("/status")
-async def health_check():
-    """Health check endpoint for VS Code and monitoring."""
-    return {"status": "ok", "service": "ChronoVideo API"}
-
+def health_check():
+    """Structured JSON health check endpoint for Render/Docker monitoring."""
+    return build_health_payload()
 
 
 class IndexRequest(BaseModel):
-    url: str = Field(..., description="YouTube URL or 11-char Video ID")
+    url: str = Field(..., min_length=1, max_length=500, description="YouTube URL or 11-char Video ID")
 
 
 class SearchRequest(BaseModel):
-    video_id: str
-    query: str
+    video_id: str = Field(..., min_length=1, max_length=128)
+    query: str = Field(..., min_length=1, max_length=1000)
 
 
 class NotesRequest(BaseModel):
-    video_id: str
-    style: str = "detailed"  # "detailed", "asis", "short"
-    language: str = "en"     # Defaults to English if none selected
+    video_id: str = Field(..., min_length=1, max_length=128)
+    style: str = Field("detailed", pattern="^(detailed|asis|short)$")
+    language: str = Field("en", max_length=16)
 
 
 class ExportPdfBody(BaseModel):
-    video_id: str
-    style: str = "detailed"
-    language: str = "en"     # Defaults to English
-    title: Optional[str] = None
-    instructor: Optional[str] = None
+    video_id: str = Field(..., min_length=1, max_length=128)
+    style: str = Field("detailed", pattern="^(detailed|asis|short)$")
+    language: str = Field("en", max_length=16)
+    title: Optional[str] = Field(None, max_length=200)
+    instructor: Optional[str] = Field(None, max_length=120)
 
 
 @router.post("/index")
-async def index_lecture(req: IndexRequest):
-    """Parses, segments, clusters, and indexes a technical lecture."""
+def index_lecture(req: IndexRequest):
+    """Parses, segments, clusters, and indexes a technical lecture (threadpool-safe)."""
     vid = extract_youtube_id(req.url)
     if not vid:
         raise HTTPException(status_code=400, detail="Invalid YouTube URL or Video ID.")
 
-    # Return cached session instantaneously (0ms round-trip)
-    if vid in video_cache:
-        cached = video_cache[vid]
+    cached = video_cache.get(vid)
+    if cached is not None:
         return {
             "success": True,
             "video_id": vid,
@@ -95,31 +149,29 @@ async def index_lecture(req: IndexRequest):
             "indexed_chunks": len(cached.get("segments", [])),
             "chapters": cached.get("chapters", []),
             "segments": cached.get("segments", []),
-            "suggestions": cached.get("suggestions", [])
+            "suggestions": cached.get("suggestions", []),
+            "source": cached.get("source", "cache"),
+            "is_synthetic_fallback": bool(cached.get("is_synthetic_fallback", False)),
+            "warning": cached.get("warning"),
         }
 
-    # 1. Fetch metadata and temporal transcript chunks
     data = fetch_video_transcript(vid)
     segments = data.get("segments", [])
     metadata = data.get("metadata", {})
-
-    # 2. Unsupervised ML: Topic Boundary Detection (Chapters)
     chapters = detect_topic_chapters(segments)
-
-    # 3. Vector Database Indexing
     indexed_count = vector_store.index_video_chunks(vid, segments)
-
-    # 4. Generate intelligent query suggestions for autocomplete
     suggestions = generate_video_suggestions(metadata, chapters, segments)
 
-    # Cache session
-    video_cache[vid] = {
+    session = {
         "metadata": metadata,
         "segments": segments,
         "chapters": chapters,
         "suggestions": suggestions,
-        "source": data.get("source", "curated")
+        "source": data.get("source", "youtube_live_transcript"),
+        "is_synthetic_fallback": bool(data.get("is_synthetic_fallback", False)),
+        "warning": data.get("warning"),
     }
+    video_cache.set(vid, session)
 
     return {
         "success": True,
@@ -128,30 +180,50 @@ async def index_lecture(req: IndexRequest):
         "indexed_chunks": indexed_count,
         "chapters": chapters,
         "segments": segments,
-        "suggestions": suggestions
+        "suggestions": suggestions,
+        "source": session["source"],
+        "is_synthetic_fallback": session["is_synthetic_fallback"],
+        "warning": session["warning"],
     }
 
 
 @router.post("/upload-file")
-async def upload_lecture_file(file: UploadFile = File(...)):
-    """Uploads and indexes an offline lecture file (PDF slides, MP3/WAV audio, MP4/MKV video)."""
-    filename = file.filename or "lecture_file"
+def upload_lecture_file(file: UploadFile = File(...)):
+    """Uploads and indexes an offline lecture file with strict extension and size enforcement."""
+    filename = Path(file.filename or "lecture_file").name
     ext = os.path.splitext(filename)[1].lower()
     allowed = PDF_EXTENSIONS | AUDIO_EXTENSIONS | VIDEO_EXTENSIONS
     if ext not in allowed:
         raise HTTPException(
             status_code=400,
-            detail=f"Unsupported format '{ext}'. Please upload PDF slides (.pdf) or audio/video (.mp3, .wav, .m4a, .mp4, .mkv, .webm)."
+            detail=(
+                f"Unsupported format '{ext}'. Please upload PDF slides (.pdf) "
+                "or audio/video (.mp3, .wav, .m4a, .mp4, .mkv, .webm)."
+            ),
         )
 
     file_id = f"local_{uuid.uuid4().hex[:10]}"
     saved_name = f"{file_id}{ext}"
     saved_path = os.path.join(UPLOAD_DIR, saved_name)
 
-    with open(saved_path, "wb") as f_out:
-        shutil.copyfileobj(file.file, f_out)
-
+    bytes_written = 0
     try:
+        with open(saved_path, "wb") as f_out:
+            while True:
+                chunk = file.file.read(UPLOAD_CHUNK_BYTES)
+                if not chunk:
+                    break
+                bytes_written += len(chunk)
+                if bytes_written > MAX_UPLOAD_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"File exceeds maximum allowed size of {MAX_UPLOAD_MB} MB.",
+                    )
+                f_out.write(chunk)
+
+        if bytes_written == 0:
+            raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+
         if ext in PDF_EXTENSIONS:
             result = process_uploaded_pdf(saved_path, filename)
         else:
@@ -164,20 +236,21 @@ async def upload_lecture_file(file: UploadFile = File(...)):
         segments = result["segments"]
         chapters = result["chapters"]
         suggestions = result["suggestions"]
-
-        # Index in vector store for high-speed semantic search & RAG
         indexed_count = vector_store.index_video_chunks(file_id, segments)
 
-        # Cache session in memory
-        video_cache[file_id] = {
-            "metadata": metadata,
-            "segments": segments,
-            "raw_segments": result.get("raw_segments", []),
-            "chapters": chapters,
-            "suggestions": suggestions,
-            "saved_path": saved_path
-        }
-
+        video_cache.set(
+            file_id,
+            {
+                "metadata": metadata,
+                "segments": segments,
+                "raw_segments": result.get("raw_segments", []),
+                "chapters": chapters,
+                "suggestions": suggestions,
+                "saved_path": saved_path,
+                "source": "uploaded_file",
+                "is_synthetic_fallback": False,
+            },
+        )
         return {
             "success": True,
             "video_id": file_id,
@@ -186,113 +259,100 @@ async def upload_lecture_file(file: UploadFile = File(...)):
             "chapters": chapters,
             "segments": segments,
             "suggestions": suggestions,
-            "file_url": metadata["file_url"]
+            "file_url": metadata["file_url"],
+            "source": "uploaded_file",
+            "is_synthetic_fallback": False,
         }
-    except Exception as e:
-        if os.path.exists(saved_path):
-            try:
-                os.remove(saved_path)
-            except Exception:
-                pass
-        raise HTTPException(status_code=500, detail=f"Failed to process file: {str(e)}")
+    except HTTPException:
+        _safe_unlink(saved_path)
+        raise
+    except Exception as exc:
+        _safe_unlink(saved_path)
+        logger.exception("Failed to process uploaded file %s", filename)
+        raise HTTPException(status_code=500, detail=f"Failed to process file: {exc}") from exc
 
 
 @router.get("/files/{file_name}")
-async def serve_uploaded_file(file_name: str):
-    """Serves an uploaded local lecture file for HTML5 playback or PDF viewer."""
-    file_path = os.path.join(UPLOAD_DIR, file_name)
-    if not os.path.exists(file_path):
-        raise HTTPException(status_code=404, detail="File not found")
-    return FileResponse(file_path)
+def serve_uploaded_file(file_name: str):
+    """Safely serves an uploaded file from UPLOAD_DIR (blocks path traversal)."""
+    # Reject any directory separator, null byte, or parent-directory reference
+    if (
+        not file_name
+        or "\x00" in file_name
+        or "/" in file_name
+        or "\\" in file_name
+        or Path(file_name).name != file_name
+    ):
+        raise HTTPException(status_code=400, detail="Invalid file name.")
+
+    upload_root = Path(UPLOAD_DIR).resolve()
+    target = (upload_root / file_name).resolve()
+    if not target.is_relative_to(upload_root):
+        raise HTTPException(status_code=403, detail="Access denied.")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="File not found.")
+    return FileResponse(target)
 
 
 @router.get("/suggestions")
-async def get_suggestions(video_id: str = Query(...), q: str = Query(default="")):
+def get_suggestions(video_id: str = Query(..., min_length=1), q: str = Query(default="")):
     """Returns autocomplete suggestions for the given video and partial search query."""
     cache = video_cache.get(video_id)
-    if not cache:
+    if cache is None:
         meta = get_youtube_metadata(video_id)
         suggestions = generate_video_suggestions(meta, [], [])
     else:
-        suggestions = cache.get("suggestions", [])
-        if not suggestions:
-            suggestions = generate_video_suggestions(
-                cache.get("metadata", {}),
-                cache.get("chapters", []),
-                cache.get("segments", [])
-            )
-            cache["suggestions"] = suggestions
+        suggestions = cache.get("suggestions") or generate_video_suggestions(
+            cache.get("metadata", {}),
+            cache.get("chapters", []),
+            cache.get("segments", []),
+        )
+        cache["suggestions"] = suggestions
 
     q_clean = q.strip().lower()
     if not q_clean:
         return {"suggestions": suggestions[:8]}
 
-    # Priority 1: Prefix match
     prefix_matches = [s for s in suggestions if s.lower().startswith(q_clean)]
-    # Priority 2: Substring match
     sub_matches = [s for s in suggestions if q_clean in s.lower() and s not in prefix_matches]
-    # Priority 3: Word match
     words = [w for w in q_clean.split() if len(w) > 2]
-    word_matches = []
-    if words:
-        for s in suggestions:
-            if s not in prefix_matches and s not in sub_matches:
-                if any(w in s.lower() for w in words):
-                    word_matches.append(s)
-
-    combined = (prefix_matches + sub_matches + word_matches)[:10]
-    return {"suggestions": combined}
+    word_matches = [
+        s
+        for s in suggestions
+        if words
+        and s not in prefix_matches
+        and s not in sub_matches
+        and any(w in s.lower() for w in words)
+    ]
+    return {"suggestions": (prefix_matches + sub_matches + word_matches)[:10]}
 
 
 @router.post("/search")
-async def search_lecture(req: SearchRequest):
-    """Semantic Temporal Search & RAG:
-    Finds the exact timestamp and synthesizes a citation-backed explanation."""
-    if not req.video_id:
-        raise HTTPException(status_code=400, detail="Missing video_id.")
-
-    # If video wasn't indexed yet, index it first
-    if req.video_id not in video_cache:
-        data = fetch_video_transcript(req.video_id)
-        segments = data.get("segments", [])
-        vector_store.index_video_chunks(req.video_id, segments)
-        chapters = detect_topic_chapters(segments)
-        video_cache[req.video_id] = {
-            "metadata": data.get("metadata", {}),
-            "segments": segments,
-            "chapters": chapters
-        }
-
-    res = synthesize_temporal_answer(req.video_id, req.query)
-    return res
+def search_lecture(req: SearchRequest):
+    """Hybrid semantic + BM25 temporal search & RAG synthesis."""
+    _get_or_index_session(req.video_id)
+    return synthesize_temporal_answer(req.video_id, req.query)
 
 
 @router.post("/generate-notes")
-async def generate_notes(req: NotesRequest):
-    """Generates structured notes (detailed, as-is, or short) with handwritten paper sections and markdown."""
-    info = video_cache.get(req.video_id)
-    if not info:
-        data = fetch_video_transcript(req.video_id)
-        info = {
-            "metadata": data.get("metadata", {}),
-            "segments": data.get("segments", []),
-            "chapters": detect_topic_chapters(data.get("segments", []))
-        }
-        video_cache[req.video_id] = info
-
+def generate_notes(req: NotesRequest):
+    """Generates structured study notes (detailed, asis, or short) with optional translation."""
+    info = _get_or_index_session(req.video_id)
     title = info["metadata"].get("title", f"Lecture {req.video_id}")
-    
-    # If this is an uploaded PDF slide deck, use PDF-tailored slide notes synthesizer
+
     if info.get("metadata", {}).get("type") == "pdf":
-        raw_segs = info.get("raw_segments", info.get("segments", []))
-        notes_data = generate_pdf_study_notes(title=title, raw_segments=raw_segs, style=req.style)
+        notes_data = generate_pdf_study_notes(
+            title=title,
+            raw_segments=info.get("raw_segments", info.get("segments", [])),
+            style=req.style,
+        )
     else:
         notes_data = generate_lecture_study_notes(
             video_id=req.video_id,
             title=title,
             segments=info["segments"],
             chapters=info["chapters"],
-            style=req.style
+            style=req.style,
         )
 
     target_lang = (req.language or "en").lower().strip()
@@ -301,7 +361,7 @@ async def generate_notes(req: NotesRequest):
             video_id=req.video_id,
             style=req.style,
             notes_data=notes_data,
-            target_lang=target_lang
+            target_lang=target_lang,
         )
 
     return {
@@ -309,8 +369,8 @@ async def generate_notes(req: NotesRequest):
         "video_id": req.video_id,
         "title": title,
         "style": req.style,
-        "language": target_lang,
-        **notes_data
+        "language": notes_data.get("language", target_lang),
+        **notes_data,
     }
 
 
@@ -319,32 +379,26 @@ def generate_ruled_pdf_file(
     style: str = "detailed",
     language: str = "en",
     override_title: Optional[str] = None,
-    override_instructor: Optional[str] = None
+    override_instructor: Optional[str] = None,
 ) -> tuple[str, str]:
-    """Compiles lecture study notes into a physical-styled ruled notebook PDF."""
-    info = video_cache.get(video_id)
-    if not info:
-        data = fetch_video_transcript(video_id)
-        info = {
-            "metadata": data.get("metadata", {}),
-            "segments": data.get("segments", []),
-            "chapters": detect_topic_chapters(data.get("segments", []))
-        }
-        video_cache[video_id] = info
-
+    """Compiles lecture study notes into a ruled notebook PDF file on disk."""
+    info = _get_or_index_session(video_id)
     title = override_title or info.get("metadata", {}).get("title", f"Lecture {video_id}")
     instructor = override_instructor or info.get("metadata", {}).get("author", "Technical Course")
 
     if info.get("metadata", {}).get("type") == "pdf":
-        raw_segs = info.get("raw_segments", info.get("segments", []))
-        notes_data = generate_pdf_study_notes(title=title, raw_segments=raw_segs, style=style)
+        notes_data = generate_pdf_study_notes(
+            title=title,
+            raw_segments=info.get("raw_segments", info.get("segments", [])),
+            style=style,
+        )
     else:
         notes_data = generate_lecture_study_notes(
             video_id=video_id,
             title=title,
             segments=info["segments"],
             chapters=info["chapters"],
-            style=style
+            style=style,
         )
 
     target_lang = (language or "en").lower().strip()
@@ -353,74 +407,87 @@ def generate_ruled_pdf_file(
             video_id=video_id,
             style=style,
             notes_data=notes_data,
-            target_lang=target_lang
+            target_lang=target_lang,
         )
 
-    style_label = "Teacher-Verbatim" if style == "asis" else ("Quick Cheat Sheet" if style == "short" else "Detailed Notebook")
+    style_label = (
+        "Teacher-Verbatim"
+        if style == "asis"
+        else ("Quick Cheat Sheet" if style == "short" else "Detailed Notebook")
+    )
     if target_lang and target_lang != "en":
         style_label += f" ({target_lang.capitalize()})"
 
-    html_content = build_ruled_notebook_html(
-        title=title,
-        instructor=instructor,
-        style_label=style_label,
-        summary=notes_data.get("summary", ""),
-        sections=notes_data.get("sections", []),
-        code_snippet=notes_data.get("code_snippet", ""),
-        complexity=notes_data.get("complexity", "")
-    )
-
-    clean_name = re.sub(r'[^a-zA-Z0-9_\-]', '_', title)[:35].strip('_') or "Lecture"
-    lang_suffix = f"_{target_lang}" if target_lang != "en" else ""
+    clean_name = re.sub(r"[^a-zA-Z0-9_\-]", "_", title)[:35].strip("_") or "Lecture"
+    lang_suffix = f"_{re.sub(r'[^a-zA-Z0-9]', '', target_lang)}" if target_lang != "en" else ""
     pdf_filename = f"ChronoVideo_{clean_name}_{style}{lang_suffix}_Notes.pdf"
 
     tmp_pdf = tempfile.NamedTemporaryFile("wb", suffix=".pdf", delete=False)
     tmp_pdf_path = tmp_pdf.name
     tmp_pdf.close()
 
-    success = render_html_to_pdf(html_content, tmp_pdf_path)
-    if not success or not os.path.exists(tmp_pdf_path) or os.path.getsize(tmp_pdf_path) == 0:
-        raise HTTPException(status_code=500, detail="Failed to compile ruled PDF document")
+    try:
+        export_ruled_notebook_pdf(
+            output_pdf_path=tmp_pdf_path,
+            title=title,
+            instructor=instructor,
+            style_label=style_label,
+            summary=notes_data.get("summary", ""),
+            sections=notes_data.get("sections", []),
+            code_snippet=notes_data.get("code_snippet", ""),
+            complexity=notes_data.get("complexity", ""),
+        )
+    except Exception as exc:
+        _safe_unlink(tmp_pdf_path)
+        logger.exception("PDF export failed for %s", video_id)
+        raise HTTPException(status_code=500, detail=f"Failed to compile ruled PDF: {exc}") from exc
+
+    if not os.path.exists(tmp_pdf_path) or os.path.getsize(tmp_pdf_path) == 0:
+        _safe_unlink(tmp_pdf_path)
+        raise HTTPException(status_code=500, detail="Generated PDF was empty.")
 
     return tmp_pdf_path, pdf_filename
 
 
 @router.get("/export-notes-pdf")
-async def export_notes_pdf_get(
-    video_id: str = Query(..., description="Video ID or resource key"),
-    style: str = Query("detailed", description="Note style: detailed, asis, short"),
-    language: str = Query("en", description="Target language (default: en)")
+def export_notes_pdf_get(
+    background_tasks: BackgroundTasks,
+    video_id: str = Query(..., min_length=1),
+    style: str = Query("detailed", pattern="^(detailed|asis|short)$"),
+    language: str = Query("en", max_length=16),
 ):
-    """Generates and downloads a real physical-styled ruled notebook PDF."""
+    """Generates and downloads a ruled notebook PDF, cleaning up temp file afterwards."""
     pdf_path, filename = generate_ruled_pdf_file(video_id=video_id, style=style, language=language)
+    background_tasks.add_task(_safe_unlink, pdf_path)
     return FileResponse(
         path=pdf_path,
         media_type="application/pdf",
         filename=filename,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
 @router.post("/export-notes-pdf")
-async def export_notes_pdf_post(req: ExportPdfBody):
-    """POST endpoint to generate and download ruled notebook PDF."""
+def export_notes_pdf_post(req: ExportPdfBody, background_tasks: BackgroundTasks):
+    """POST endpoint to generate and download a ruled notebook PDF with automatic cleanup."""
     pdf_path, filename = generate_ruled_pdf_file(
         video_id=req.video_id,
         style=req.style,
         language=req.language or "en",
         override_title=req.title,
-        override_instructor=req.instructor
+        override_instructor=req.instructor,
     )
+    background_tasks.add_task(_safe_unlink, pdf_path)
     return FileResponse(
         path=pdf_path,
         media_type="application/pdf",
         filename=filename,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
 @router.get("/languages")
-async def get_supported_languages():
+def get_supported_languages():
     """Returns list of supported note languages with English as default."""
     return [
         {"code": "en", "name": "English", "native": "English", "flag": "🇬🇧", "default": True},
@@ -432,96 +499,68 @@ async def get_supported_languages():
         {"code": "ja", "name": "Japanese", "native": "日本語", "flag": "🇯🇵"},
         {"code": "bn", "name": "Bengali", "native": "বাংলা", "flag": "🇮🇳"},
         {"code": "ta", "name": "Tamil", "native": "தமிழ்", "flag": "🇮🇳"},
-        {"code": "te", "name": "Telugu", "native": "తెలుగు", "flag": "🇮🇳"}
+        {"code": "te", "name": "Telugu", "native": "తెలుగు", "flag": "🇮🇳"},
     ]
 
 
 @router.post("/generate-quiz")
-async def get_lecture_quiz(req: NotesRequest):
-    """Generates an interactive multiple-choice quiz from the lecture content."""
-    info = video_cache.get(req.video_id)
-    if not info:
-        data = fetch_video_transcript(req.video_id)
-        info = {
-            "metadata": data.get("metadata", {}),
-            "segments": data.get("segments", []),
-            "chapters": detect_topic_chapters(data.get("segments", []))
-        }
-        video_cache[req.video_id] = info
-
+def get_lecture_quiz(req: NotesRequest):
+    """Generates an interactive multiple-choice quiz grounded in the lecture content."""
+    info = _get_or_index_session(req.video_id)
     title = info["metadata"].get("title", f"Lecture {req.video_id}")
     quiz_items = generate_lecture_quiz(
         video_id=req.video_id,
         title=title,
         segments=info["segments"],
-        chapters=info["chapters"]
+        chapters=info["chapters"],
     )
-    return {
-        "success": True,
-        "video_id": req.video_id,
-        "title": title,
-        "quiz": quiz_items
-    }
+    return {"success": True, "video_id": req.video_id, "title": title, "quiz": quiz_items}
 
 
 @router.post("/generate-flashcards")
-async def get_lecture_flashcards(req: NotesRequest):
+def get_lecture_flashcards(req: NotesRequest):
     """Generates concept flashcards for active recall study."""
-    info = video_cache.get(req.video_id)
-    if not info:
-        data = fetch_video_transcript(req.video_id)
-        info = {
-            "metadata": data.get("metadata", {}),
-            "segments": data.get("segments", []),
-            "chapters": detect_topic_chapters(data.get("segments", []))
-        }
-        video_cache[req.video_id] = info
-
+    info = _get_or_index_session(req.video_id)
     title = info["metadata"].get("title", f"Lecture {req.video_id}")
     cards = generate_lecture_flashcards(
         video_id=req.video_id,
         title=title,
         segments=info["segments"],
-        chapters=info["chapters"]
+        chapters=info["chapters"],
     )
-    return {
-        "success": True,
-        "video_id": req.video_id,
-        "title": title,
-        "flashcards": cards
-    }
+    return {"success": True, "video_id": req.video_id, "title": title, "flashcards": cards}
 
 
 @router.get("/sample-lectures")
-async def get_sample_lectures():
-    """Returns curated featured lectures for instant 1-click evaluation."""
+def get_sample_lectures():
+    """Returns curated featured lectures for 1-click evaluation."""
     return [
         {
             "id": "Bfqd8BsPVuw",
             "title": "Iterative Preorder Traversal in Binary Tree | C++ | Java",
             "instructor": "take U forward (Striver)",
             "duration": "8 min",
-            "topics": ["Binary Trees", "Stacks", "Preorder Traversal", "LIFO Order"]
+            "topics": ["Binary Trees", "Stacks", "Preorder Traversal", "LIFO Order"],
         },
         {
             "id": "IHZwWFHWa-w",
             "title": "3Blue1Brown: Gradient Descent, How Neural Networks Learn",
             "instructor": "3Blue1Brown",
             "duration": "21 min",
-            "topics": ["Cost Functions", "Gradient Vectors", "Negative Gradient", "Learning Rate"]
+            "topics": ["Cost Functions", "Gradient Vectors", "Negative Gradient", "Learning Rate"],
         },
         {
             "id": "zjkBMFhNj_g",
             "title": "Andrej Karpathy: Intro to Large Language Models",
             "instructor": "Andrej Karpathy",
             "duration": "60 min",
-            "topics": ["Pre-training", "Fine-tuning", "Tokenization", "Hallucinations"]
+            "topics": ["Pre-training", "Fine-tuning", "Tokenization", "Hallucinations"],
         },
         {
             "id": "ZK3O402wf1c",
             "title": "MIT 18.06: The Geometry of Linear Equations",
             "instructor": "Gilbert Strang (MIT)",
             "duration": "39 min",
-            "topics": ["Row Picture", "Column Picture", "Matrix Equations", "Linear Combinations"]
-        }
+            "topics": ["Row Picture", "Column Picture", "Matrix Equations", "Linear Combinations"],
+        },
     ]
