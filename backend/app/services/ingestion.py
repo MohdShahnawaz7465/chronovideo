@@ -9,7 +9,7 @@ import logging
 import re
 import urllib.error
 import urllib.request
-from typing import Any, Optional
+from typing import Any
 
 logger = logging.getLogger("chronovideo.ingestion")
 
@@ -19,7 +19,7 @@ except ImportError:  # pragma: no cover
     YouTubeTranscriptApi = None
 
 
-def extract_youtube_id(url_or_id: str) -> Optional[str]:
+def extract_youtube_id(url_or_id: str) -> str | None:
     """Extracts the 11-character YouTube video ID from a URL or raw ID."""
     clean_url = (url_or_id or "").strip()
     if len(clean_url) == 11 and re.match(r"^[A-Za-z0-9_-]{11}$", clean_url):
