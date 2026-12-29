@@ -15,6 +15,9 @@ exclude = ["frontend", ".venv", "venv", "data", "backend/data"]
 select = ["E", "F", "I", "B", "UP"]
 ignore = ["E501", "B008"]
 
+[tool.ruff.lint.isort]
+known-first-party = ["backend"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
