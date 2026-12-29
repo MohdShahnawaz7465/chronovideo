@@ -10,7 +10,7 @@ import re
 import tempfile
 import uuid
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
@@ -129,8 +129,8 @@ class ExportPdfBody(BaseModel):
     video_id: str = Field(..., min_length=1, max_length=128)
     style: str = Field("detailed", pattern="^(detailed|asis|short)$")
     language: str = Field("en", max_length=16)
-    title: Optional[str] = Field(None, max_length=200)
-    instructor: Optional[str] = Field(None, max_length=120)
+    title: str | None = Field(None, max_length=200)
+    instructor: str | None = Field(None, max_length=120)
 
 
 @router.post("/index")
@@ -378,8 +378,8 @@ def generate_ruled_pdf_file(
     video_id: str,
     style: str = "detailed",
     language: str = "en",
-    override_title: Optional[str] = None,
-    override_instructor: Optional[str] = None,
+    override_title: str | None = None,
+    override_instructor: str | None = None,
 ) -> tuple[str, str]:
     """Compiles lecture study notes into a ruled notebook PDF file on disk."""
     info = _get_or_index_session(video_id)
