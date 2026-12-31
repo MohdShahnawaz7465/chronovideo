@@ -22,10 +22,102 @@ try:
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
     from reportlab.pdfgen import canvas as rl_canvas
     from reportlab.platypus import Paragraph
 except ImportError:  # pragma: no cover
     rl_canvas = None
+    pdfmetrics = None
+    TTFont = None
+
+_UNICODE_FONT_PATHS = [
+    "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    r"C:\Windows\Fonts\Nirmala.ttf",
+    r"C:\Windows\Fonts\arial.ttf",
+]
+_RL_FONT_CACHE: str | None = None
+_RL_FONT_CHECKED = False
+
+_TIMESTAMP_ONLY_RE = re.compile(r"^\s*\[?\d{1,2}:\d{2}(?::\d{2})?(?:\s*[-–—]\s*\d{1,2}:\d{2}(?::\d{2})?)?\]?\s*$")
+_BULLET_PREFIX_RE = re.compile(r"^(?:[•·●▪▸\-*]+|\u21b3|->|→)\s*")
+
+
+def _normalize_point(text: Any) -> tuple[str, bool]:
+    """Strips redundant leading bullet markers and detects sub-step lines."""
+    raw = str(text or "").strip()
+    is_sub = raw.startswith(("↳", "->", "→"))
+    cleaned = _BULLET_PREFIX_RE.sub("", raw).strip()
+    # Strip a second marker if input had double bullets like "- · text"
+    cleaned = _BULLET_PREFIX_RE.sub("", cleaned).strip()
+    return cleaned, is_sub
+
+
+def _is_meaningful_box(box: Any) -> bool:
+    """Returns False for empty or timestamp-range-only callout boxes."""
+    s = str(box or "").strip()
+    if not s or len(s) < 4:
+        return False
+    return _TIMESTAMP_ONLY_RE.match(s) is None
+
+
+def _register_unicode_font() -> tuple[str, str, bool]:
+    """Registers an available TrueType font for ReportLab if present.
+
+    Returns (regular_font_name, bold_font_name, supports_unicode).
+    """
+    global _RL_FONT_CACHE, _RL_FONT_CHECKED
+    if _RL_FONT_CHECKED:
+        if _RL_FONT_CACHE:
+            return _RL_FONT_CACHE, _RL_FONT_CACHE, True
+        return "Helvetica", "Helvetica-Bold", False
+
+    _RL_FONT_CHECKED = True
+    if pdfmetrics is not None and TTFont is not None:
+        for path in _UNICODE_FONT_PATHS:
+            if os.path.exists(path):
+                try:
+                    pdfmetrics.registerFont(TTFont("ChronoUnicode", path))
+                    _RL_FONT_CACHE = "ChronoUnicode"
+                    return "ChronoUnicode", "ChronoUnicode", True
+                except Exception as exc:
+                    logger.debug("Could not register TTF font %s: %s", path, exc)
+    return "Helvetica", "Helvetica-Bold", False
+
+
+def _has_non_latin_chars(text: str) -> bool:
+    return any(ord(ch) > 0x024F for ch in (text or ""))
+
+
+def _sanitize_for_winansi(text: str) -> str:
+    """Replaces characters missing from Helvetica WinAnsi encoding to avoid black boxes."""
+    replacements = {
+        "→": "»",
+        "↳": "›",
+        "←": "«",
+        "≤": "<=",
+        "≥": ">=",
+        "≠": "!=",
+        "α": "alpha",
+        "β": "beta",
+        "γ": "gamma",
+        "δ": "delta",
+        "θ": "theta",
+        "λ": "lambda",
+        "μ": "mu",
+        "σ": "sigma",
+        "∇": "grad ",
+        "∑": "sum",
+        "∈": "in",
+        "∞": "inf",
+        "×": "x",
+        "−": "-",
+    }
+    for src, dst in replacements.items():
+        text = text.replace(src, dst)
+    return text
 
 BROWSER_CANDIDATES = [
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
@@ -93,9 +185,12 @@ def format_inline_markdown(text: str) -> str:
     return escaped
 
 
-def _plain_to_rl_markup(text: str) -> str:
+def _plain_to_rl_markup(text: str, supports_unicode: bool = True) -> str:
     """Escapes text for ReportLab Paragraph and applies minimal bold/italic markup."""
-    escaped = html.escape(str(text or ""))
+    raw = str(text or "")
+    if not supports_unicode:
+        raw = _sanitize_for_winansi(raw)
+    escaped = html.escape(raw)
     escaped = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escaped)
     escaped = re.sub(r"(?<!\*)\*([^\*\n]+?)\*(?!\*)", r"<i>\1</i>", escaped)
     escaped = re.sub(r"`([^`]+)`", r'<font name="Courier" color="#c2410c">\1</font>', escaped)
@@ -123,14 +218,14 @@ def build_ruled_notebook_html(
         points = sec.get("points", [])
 
         box_html = ""
-        if box:
+        if _is_meaningful_box(box):
             box_html = f'<div class="callout-box"><strong>KEY CONCEPT:</strong> {format_inline_markdown(box)}</div>'
 
         li_items: list[str] = []
         for pt in points:
-            p_str = str(pt).strip()
-            is_sub = p_str.startswith(("↳", "->"))
-            clean = p_str.lstrip("↳-> ").strip()
+            clean, is_sub = _normalize_point(pt)
+            if not clean:
+                continue
             formatted = format_inline_markdown(clean)
             if is_sub:
                 li_items.append(f'<li class="sub-point"><span class="sym">↳</span><span>{formatted}</span></li>')
@@ -362,18 +457,21 @@ def render_ruled_notebook_pdf_reportlab(
     c.setTitle(f"{title} — ChronoVideo Ruled Notes")
     draw_page_chrome(c)
 
+    font_reg, font_bold, supports_unicode = _register_unicode_font()
+    font_italic = font_reg if supports_unicode else "Helvetica-Oblique"
+
     y = page_h - 46
-    c.setFont("Helvetica-Bold", 8)
+    c.setFont(font_bold, 8)
     c.setFillColor(colors.HexColor("#ea580c"))
     c.drawString(content_x, y, f"CHRONOVIDEO LECTURE NOTES  •  {style_label.upper()}")
     y -= 18
 
-    title_style = ParagraphStyle("title", fontName="Helvetica-Bold", fontSize=15, leading=19, textColor=colors.HexColor("#0f172a"))
-    meta_style = ParagraphStyle("meta", fontName="Helvetica", fontSize=8.5, leading=12, textColor=colors.HexColor("#64748b"))
-    summary_style = ParagraphStyle("summary", fontName="Helvetica-Oblique", fontSize=9.5, leading=14, textColor=colors.HexColor("#1e40af"))
-    heading_style = ParagraphStyle("heading", fontName="Helvetica-Bold", fontSize=11.5, leading=15, textColor=colors.HexColor("#1e3a8a"))
-    box_style = ParagraphStyle("box", fontName="Helvetica", fontSize=9, leading=13, textColor=colors.HexColor("#1e3a8a"))
-    bullet_style = ParagraphStyle("bullet", fontName="Helvetica", fontSize=9.5, leading=14, textColor=colors.HexColor("#172554"), leftIndent=10)
+    title_style = ParagraphStyle("title", fontName=font_bold, fontSize=15, leading=19, textColor=colors.HexColor("#0f172a"))
+    meta_style = ParagraphStyle("meta", fontName=font_reg, fontSize=8.5, leading=12, textColor=colors.HexColor("#64748b"))
+    summary_style = ParagraphStyle("summary", fontName=font_italic, fontSize=9.5, leading=14, textColor=colors.HexColor("#1e40af"))
+    heading_style = ParagraphStyle("heading", fontName=font_bold, fontSize=11.5, leading=15, textColor=colors.HexColor("#1e3a8a"))
+    box_style = ParagraphStyle("box", fontName=font_reg, fontSize=9, leading=13, textColor=colors.HexColor("#1e3a8a"))
+    bullet_style = ParagraphStyle("bullet", fontName=font_reg, fontSize=9.5, leading=14, textColor=colors.HexColor("#172554"), leftIndent=10)
     code_style = ParagraphStyle("code", fontName="Courier", fontSize=7.5, leading=10.5, textColor=colors.HexColor("#0f172a"))
 
     def draw_para(para: Paragraph, gap: float = 6) -> None:
@@ -386,9 +484,11 @@ def render_ruled_notebook_pdf_reportlab(
         para.drawOn(c, content_x, y - h)
         y -= h + gap
 
-    draw_para(Paragraph(html.escape(title), title_style), gap=3)
+    safe_title = title if supports_unicode else _sanitize_for_winansi(title)
+    safe_instructor = instructor if supports_unicode else _sanitize_for_winansi(instructor)
+    draw_para(Paragraph(html.escape(safe_title), title_style), gap=3)
     draw_para(
-        Paragraph(f"Source: {html.escape(instructor)} &nbsp;|&nbsp; Exported: {datetime.now().strftime('%d %b %Y')}", meta_style),
+        Paragraph(f"Source: {html.escape(safe_instructor)} &nbsp;|&nbsp; Exported: {datetime.now().strftime('%d %b %Y')}", meta_style),
         gap=8,
     )
     c.setStrokeColor(colors.HexColor("#2563eb"))
@@ -397,18 +497,19 @@ def render_ruled_notebook_pdf_reportlab(
     y -= 6
 
     if summary:
-        draw_para(Paragraph(_plain_to_rl_markup(summary), summary_style), gap=10)
+        draw_para(Paragraph(_plain_to_rl_markup(summary, supports_unicode), summary_style), gap=10)
 
     for idx, sec in enumerate(sections or []):
         ts = html.escape(str(sec.get("time_str", "00:00")))
-        heading = html.escape(str(sec.get("heading", f"Topic {idx + 1}")))
+        raw_heading = str(sec.get("heading", f"Topic {idx + 1}"))
+        heading = html.escape(raw_heading if supports_unicode else _sanitize_for_winansi(raw_heading))
         draw_para(
             Paragraph(f'<font name="Courier" color="#854d0e" backColor="#fef08a"> [{ts}] </font> &nbsp;{heading}', heading_style),
             gap=4,
         )
         box = sec.get("box")
-        if box:
-            p = Paragraph(f"<b>KEY CONCEPT:</b> {_plain_to_rl_markup(box)}", box_style)
+        if _is_meaningful_box(box):
+            p = Paragraph(f"<b>KEY CONCEPT:</b> {_plain_to_rl_markup(box, supports_unicode)}", box_style)
             _, h = p.wrap(content_w - 14, page_h)
             if y - h < 52:
                 c.showPage()
@@ -422,22 +523,89 @@ def render_ruled_notebook_pdf_reportlab(
             y -= h + 12
 
         for pt in sec.get("points", []):
-            p_str = str(pt).strip()
-            clean = p_str.lstrip("↳-> ").strip()
-            prefix = "→ " if p_str.startswith(("↳", "->")) else "• "
-            draw_para(Paragraph(f'<font color="#ef4444"><b>{prefix}</b></font>{_plain_to_rl_markup(clean)}', bullet_style), gap=3)
+            clean, is_sub = _normalize_point(pt)
+            if not clean:
+                continue
+            prefix = ("→ " if supports_unicode else "» ") if is_sub else "• "
+            draw_para(
+                Paragraph(
+                    f'<font color="#ef4444"><b>{html.escape(prefix)}</b></font>'
+                    f'{_plain_to_rl_markup(clean, supports_unicode)}',
+                    bullet_style,
+                ),
+                gap=3,
+            )
         y -= 6
 
     if code_snippet:
         draw_para(Paragraph('<font color="#b91c1c">Implementation Code</font>', heading_style), gap=4)
-        code_html = html.escape(code_snippet.strip()).replace("\n", "<br/>").replace(" ", "&nbsp;")
+        code_raw = code_snippet.strip() if supports_unicode else _sanitize_for_winansi(code_snippet.strip())
+        code_html = html.escape(code_raw).replace("\n", "<br/>").replace(" ", "&nbsp;")
         draw_para(Paragraph(code_html, code_style), gap=8)
 
     if complexity:
-        draw_para(Paragraph(f"<b>COMPLEXITY ANALYSIS:</b><br/>{_plain_to_rl_markup(complexity).replace(chr(10), '<br/>')}", box_style), gap=8)
+        draw_para(
+            Paragraph(
+                f"<b>COMPLEXITY ANALYSIS:</b><br/>"
+                f"{_plain_to_rl_markup(complexity, supports_unicode).replace(chr(10), '<br/>')}",
+                box_style,
+            ),
+            gap=8,
+        )
 
     c.save()
     return os.path.exists(output_pdf_path) and os.path.getsize(output_pdf_path) > 0
+
+
+def export_ruled_notebook_pdf_with_meta(
+    output_pdf_path: str,
+    title: str,
+    instructor: str = "Technical Course",
+    style_label: str = "Detailed Notebook",
+    summary: str = "",
+    sections: list[dict[str, Any]] | None = None,
+    code_snippet: str = "",
+    complexity: str = "",
+) -> tuple[str, bool]:
+    """Exports a ruled notebook PDF and returns (backend_used, unicode_warning)."""
+    html_content = build_ruled_notebook_html(
+        title=title,
+        instructor=instructor,
+        style_label=style_label,
+        summary=summary,
+        sections=sections,
+        code_snippet=code_snippet,
+        complexity=complexity,
+    )
+    if render_html_to_pdf(html_content, output_pdf_path):
+        return "chromium", False
+
+    logger.info("Using pure-Python ReportLab fallback for ruled PDF export.")
+    _, _, supports_unicode = _register_unicode_font()
+    combined_text = " ".join(
+        [title, summary, code_snippet, complexity]
+        + [
+            f"{s.get('heading', '')} {s.get('box', '')} {' '.join(str(p) for p in s.get('points', []))}"
+            for s in (sections or [])
+        ]
+    )
+    unicode_warning = (not supports_unicode) and _has_non_latin_chars(combined_text)
+    if unicode_warning:
+        logger.warning("Non-Latin script detected with Helvetica ReportLab fallback; glyphs may be limited.")
+
+    if render_ruled_notebook_pdf_reportlab(
+        output_pdf_path=output_pdf_path,
+        title=title,
+        instructor=instructor,
+        style_label=style_label,
+        summary=summary,
+        sections=sections,
+        code_snippet=code_snippet,
+        complexity=complexity,
+    ):
+        return "reportlab", unicode_warning
+
+    raise RuntimeError("No PDF rendering backend available (install Chromium or reportlab).")
 
 
 def export_ruled_notebook_pdf(
@@ -454,20 +622,7 @@ def export_ruled_notebook_pdf(
 
     Returns the backend name used ('chromium' or 'reportlab').
     """
-    html_content = build_ruled_notebook_html(
-        title=title,
-        instructor=instructor,
-        style_label=style_label,
-        summary=summary,
-        sections=sections,
-        code_snippet=code_snippet,
-        complexity=complexity,
-    )
-    if render_html_to_pdf(html_content, output_pdf_path):
-        return "chromium"
-
-    logger.info("Using pure-Python ReportLab fallback for ruled PDF export.")
-    if render_ruled_notebook_pdf_reportlab(
+    backend, _ = export_ruled_notebook_pdf_with_meta(
         output_pdf_path=output_pdf_path,
         title=title,
         instructor=instructor,
@@ -476,7 +631,5 @@ def export_ruled_notebook_pdf(
         sections=sections,
         code_snippet=code_snippet,
         complexity=complexity,
-    ):
-        return "reportlab"
-
-    raise RuntimeError("No PDF rendering backend available (install Chromium or reportlab).")
+    )
+    return backend

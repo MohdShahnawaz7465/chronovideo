@@ -47,6 +47,10 @@ VIDEO_EXTENSIONS = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v"}
 PDF_EXTENSIONS = {".pdf"}
 
 
+class MediaConfigError(RuntimeError):
+    """Raised when required media/PDF processing dependencies or API keys are missing."""
+
+
 def get_groq_api_key() -> str:
     """Returns configured GROQ_API_KEY from environment/config (never reads foreign paths)."""
     key = os.getenv("GROQ_API_KEY", "").strip() or GROQ_API_KEY
@@ -69,7 +73,7 @@ def get_ffmpeg_path() -> str | None:
 def process_uploaded_pdf(file_path: str, original_filename: str) -> dict[str, Any]:
     """Extracts text and consistent chapter metadata from an uploaded PDF slide deck."""
     if fitz is None:
-        raise RuntimeError("PyMuPDF (fitz) is not installed.")
+        raise MediaConfigError("PyMuPDF (fitz) is not installed on the server.")
 
     raw_segments: list[dict[str, Any]] = []
     chunks: list[dict[str, Any]] = []
@@ -147,11 +151,11 @@ def process_uploaded_media(file_path: str, original_filename: str, ext: str) -> 
     """Transcribes audio/video lectures using ffmpeg + Groq Whisper and clusters temporal chunks."""
     ffmpeg_exe = get_ffmpeg_path()
     if not ffmpeg_exe:
-        raise RuntimeError("ffmpeg not found for audio extraction.")
+        raise MediaConfigError("ffmpeg is not available on the server for audio extraction.")
 
     groq_key = get_groq_api_key()
     if not groq_key or Groq is None:
-        raise RuntimeError("GROQ_API_KEY is not configured for Whisper transcription.")
+        raise MediaConfigError("GROQ_API_KEY is not configured for Whisper transcription.")
 
     client = Groq(api_key=groq_key, timeout=60.0)
     temp_dir = tempfile.mkdtemp(prefix="chrono_audio_")

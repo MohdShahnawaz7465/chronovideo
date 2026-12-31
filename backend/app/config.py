@@ -55,6 +55,7 @@ ALLOWED_ORIGINS = [
 MAX_UPLOAD_MB = max(1, int(os.getenv("MAX_UPLOAD_MB", "50")))
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 RATE_LIMIT_PER_MINUTE = max(0, int(os.getenv("RATE_LIMIT_PER_MINUTE", "60")))
+TRUST_PROXY_HEADERS = os.getenv("TRUST_PROXY_HEADERS", "false").strip().lower() in ("1", "true", "yes")
 
 # Bounded in-memory caches
 CACHE_MAX_SIZE = max(1, int(os.getenv("CACHE_MAX_SIZE", "100")))

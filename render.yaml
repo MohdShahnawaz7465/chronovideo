@@ -16,6 +16,8 @@ services:
         value: https://chronovideo-3u7t.vercel.app,http://localhost:8000,http://127.0.0.1:8000
       - key: MAX_UPLOAD_MB
         value: 50
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
       - key: GEMINI_API_KEY
         sync: false
       - key: GROQ_API_KEY

@@ -22,6 +22,7 @@ from .config import (
     HOST,
     PORT,
     RATE_LIMIT_PER_MINUTE,
+    TRUST_PROXY_HEADERS,
     configure_logging,
 )
 from .services.cache import SlidingWindowRateLimiter
@@ -43,9 +44,24 @@ app.add_middleware(
     allow_credentials=allow_credentials,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
+    expose_headers=["Content-Disposition", "X-PDF-Backend", "X-PDF-Unicode-Warning"],
 )
 
 rate_limiter = SlidingWindowRateLimiter(limit_per_minute=RATE_LIMIT_PER_MINUTE)
+
+
+def _get_client_ip(request: Request) -> str:
+    """Returns client IP, optionally trusting proxy headers when configured (e.g. Render)."""
+    if TRUST_PROXY_HEADERS:
+        forwarded_for = request.headers.get("x-forwarded-for", "").strip()
+        if forwarded_for:
+            parts = [p.strip() for p in forwarded_for.split(",") if p.strip()]
+            if parts:
+                return parts[0]
+        real_ip = request.headers.get("x-real-ip", "").strip()
+        if real_ip:
+            return real_ip
+    return request.client.host if request.client else "unknown"
 
 
 @app.middleware("http")
@@ -53,7 +69,7 @@ async def security_and_rate_limit_middleware(request: Request, call_next):
     path = request.url.path
     # Rate-limit expensive API endpoints while keeping health checks always reachable
     if path.startswith("/api/") and path not in ("/api/health", "/api/status", "/api/languages", "/api/sample-lectures"):
-        client_ip = request.client.host if request.client else "unknown"
+        client_ip = _get_client_ip(request)
         allowed, retry_after = rate_limiter.allow(client_ip)
         if not allowed:
             return JSONResponse(

@@ -32,6 +32,7 @@ from ..services.file_processor import (
     PDF_EXTENSIONS,
     UPLOAD_DIR,
     VIDEO_EXTENSIONS,
+    MediaConfigError,
     generate_pdf_study_notes,
     process_uploaded_media,
     process_uploaded_pdf,
@@ -39,10 +40,10 @@ from ..services.file_processor import (
 from ..services.ingestion import extract_youtube_id, fetch_video_transcript, get_youtube_metadata
 from ..services.language_adapter import adapt_notes_language
 from ..services.ml_clustering import detect_topic_chapters
-from ..services.pdf_exporter import export_ruled_notebook_pdf, get_available_pdf_backend
+from ..services.pdf_exporter import export_ruled_notebook_pdf_with_meta, get_available_pdf_backend
 from ..services.rag_synthesizer import (
-    generate_lecture_flashcards,
-    generate_lecture_quiz,
+    generate_lecture_flashcards_with_meta,
+    generate_lecture_quiz_with_meta,
     generate_lecture_study_notes,
     generate_video_suggestions,
     synthesize_temporal_answer,
@@ -266,6 +267,10 @@ def upload_lecture_file(file: UploadFile = File(...)):
     except HTTPException:
         _safe_unlink(saved_path)
         raise
+    except MediaConfigError as exc:
+        _safe_unlink(saved_path)
+        logger.warning("Upload skipped due to server config: %s", exc)
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         _safe_unlink(saved_path)
         logger.exception("Failed to process uploaded file %s", filename)
@@ -302,12 +307,14 @@ def get_suggestions(video_id: str = Query(..., min_length=1), q: str = Query(def
         meta = get_youtube_metadata(video_id)
         suggestions = generate_video_suggestions(meta, [], [])
     else:
-        suggestions = cache.get("suggestions") or generate_video_suggestions(
-            cache.get("metadata", {}),
-            cache.get("chapters", []),
-            cache.get("segments", []),
-        )
-        cache["suggestions"] = suggestions
+        suggestions = cache.get("suggestions")
+        if not suggestions:
+            suggestions = generate_video_suggestions(
+                cache.get("metadata", {}),
+                cache.get("chapters", []),
+                cache.get("segments", []),
+            )
+            video_cache.set(video_id, {**cache, "suggestions": suggestions})
 
     q_clean = q.strip().lower()
     if not q_clean:
@@ -380,8 +387,11 @@ def generate_ruled_pdf_file(
     language: str = "en",
     override_title: str | None = None,
     override_instructor: str | None = None,
-) -> tuple[str, str]:
-    """Compiles lecture study notes into a ruled notebook PDF file on disk."""
+) -> tuple[str, str, str, bool]:
+    """Compiles lecture study notes into a ruled notebook PDF file on disk.
+
+    Returns (tmp_pdf_path, pdf_filename, backend_used, unicode_warning).
+    """
     info = _get_or_index_session(video_id)
     title = override_title or info.get("metadata", {}).get("title", f"Lecture {video_id}")
     instructor = override_instructor or info.get("metadata", {}).get("author", "Technical Course")
@@ -427,7 +437,7 @@ def generate_ruled_pdf_file(
     tmp_pdf.close()
 
     try:
-        export_ruled_notebook_pdf(
+        backend_used, unicode_warning = export_ruled_notebook_pdf_with_meta(
             output_pdf_path=tmp_pdf_path,
             title=title,
             instructor=instructor,
@@ -446,7 +456,7 @@ def generate_ruled_pdf_file(
         _safe_unlink(tmp_pdf_path)
         raise HTTPException(status_code=500, detail="Generated PDF was empty.")
 
-    return tmp_pdf_path, pdf_filename
+    return tmp_pdf_path, pdf_filename, backend_used, unicode_warning
 
 
 @router.get("/export-notes-pdf")
@@ -457,20 +467,26 @@ def export_notes_pdf_get(
     language: str = Query("en", max_length=16),
 ):
     """Generates and downloads a ruled notebook PDF, cleaning up temp file afterwards."""
-    pdf_path, filename = generate_ruled_pdf_file(video_id=video_id, style=style, language=language)
+    pdf_path, filename, backend_used, unicode_warning = generate_ruled_pdf_file(
+        video_id=video_id, style=style, language=language
+    )
     background_tasks.add_task(_safe_unlink, pdf_path)
     return FileResponse(
         path=pdf_path,
         media_type="application/pdf",
         filename=filename,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-PDF-Backend": backend_used,
+            "X-PDF-Unicode-Warning": "1" if unicode_warning else "0",
+        },
     )
 
 
 @router.post("/export-notes-pdf")
 def export_notes_pdf_post(req: ExportPdfBody, background_tasks: BackgroundTasks):
     """POST endpoint to generate and download a ruled notebook PDF with automatic cleanup."""
-    pdf_path, filename = generate_ruled_pdf_file(
+    pdf_path, filename, backend_used, unicode_warning = generate_ruled_pdf_file(
         video_id=req.video_id,
         style=req.style,
         language=req.language or "en",
@@ -482,7 +498,11 @@ def export_notes_pdf_post(req: ExportPdfBody, background_tasks: BackgroundTasks)
         path=pdf_path,
         media_type="application/pdf",
         filename=filename,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-PDF-Backend": backend_used,
+            "X-PDF-Unicode-Warning": "1" if unicode_warning else "0",
+        },
     )
 
 
@@ -508,13 +528,20 @@ def get_lecture_quiz(req: NotesRequest):
     """Generates an interactive multiple-choice quiz grounded in the lecture content."""
     info = _get_or_index_session(req.video_id)
     title = info["metadata"].get("title", f"Lecture {req.video_id}")
-    quiz_items = generate_lecture_quiz(
+    quiz_items, source, is_fallback = generate_lecture_quiz_with_meta(
         video_id=req.video_id,
         title=title,
         segments=info["segments"],
         chapters=info["chapters"],
     )
-    return {"success": True, "video_id": req.video_id, "title": title, "quiz": quiz_items}
+    return {
+        "success": True,
+        "video_id": req.video_id,
+        "title": title,
+        "quiz": quiz_items,
+        "source": source,
+        "is_fallback": is_fallback,
+    }
 
 
 @router.post("/generate-flashcards")
@@ -522,13 +549,20 @@ def get_lecture_flashcards(req: NotesRequest):
     """Generates concept flashcards for active recall study."""
     info = _get_or_index_session(req.video_id)
     title = info["metadata"].get("title", f"Lecture {req.video_id}")
-    cards = generate_lecture_flashcards(
+    cards, source, is_fallback = generate_lecture_flashcards_with_meta(
         video_id=req.video_id,
         title=title,
         segments=info["segments"],
         chapters=info["chapters"],
     )
-    return {"success": True, "video_id": req.video_id, "title": title, "flashcards": cards}
+    return {
+        "success": True,
+        "video_id": req.video_id,
+        "title": title,
+        "flashcards": cards,
+        "source": source,
+        "is_fallback": is_fallback,
+    }
 
 
 @router.get("/sample-lectures")

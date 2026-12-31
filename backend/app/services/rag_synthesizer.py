@@ -210,6 +210,18 @@ def synthesize_temporal_answer(video_id: str, query: str) -> dict[str, Any]:
     }
 
 
+_BULLET_CLEAN_RE = re.compile(r"^(?:[•·●▪▸\-*]+|\u21b3|->|→)\s*")
+_TS_ONLY_RE = re.compile(r"^\s*\[?\d{1,2}:\d{2}(?::\d{2})?(?:\s*[-–—]\s*\d{1,2}:\d{2}(?::\d{2})?)?\]?\s*$")
+
+
+def _clean_point_text(text: str) -> tuple[str, bool]:
+    raw = str(text or "").strip()
+    is_sub = raw.startswith(("↳", "->", "→"))
+    cleaned = _BULLET_CLEAN_RE.sub("", raw).strip()
+    cleaned = _BULLET_CLEAN_RE.sub("", cleaned).strip()
+    return cleaned, is_sub
+
+
 def sections_to_markdown(
     title: str,
     summary: str,
@@ -221,17 +233,21 @@ def sections_to_markdown(
     md = [f"# {title}\n", f"> {summary}\n", "\n---\n"]
     for s in sections:
         md.append(f"### {s.get('heading', '')} `[{s.get('time_str', '00:00')}]`\n")
-        if s.get("box"):
-            md.append(f"> **KEY RULE:** {s['box']}\n")
+        box = str(s.get("box", "")).strip()
+        if box and not _TS_ONLY_RE.match(box):
+            md.append(f"> **KEY RULE:** {box}\n")
         for p in s.get("points", []):
-            if str(p).startswith("↳"):
-                md.append(f"  - {str(p)[1:].strip()}")
+            cleaned, is_sub = _clean_point_text(p)
+            if not cleaned:
+                continue
+            if is_sub:
+                md.append(f"  - {cleaned}")
             else:
-                md.append(f"- {p}")
+                md.append(f"- {cleaned}")
         md.append("")
     if code_snippet:
         md.append("---\n## Code Implementation\n")
-        md.append(f"```cpp\n{code_snippet}\n```\n")
+        md.append(f"```\n{code_snippet}\n```\n")
     if complexity:
         md.append("## Complexity Analysis\n")
         md.append(f"{complexity}\n")
@@ -242,7 +258,12 @@ def _extract_sentences(text: str, max_items: int = 4) -> list[str]:
     parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", text.strip()) if len(p.strip()) >= 15]
     if not parts and text.strip():
         return [text.strip()]
-    return parts[:max_items]
+    cleaned: list[str] = []
+    for p in parts[:max_items]:
+        c, _ = _clean_point_text(p)
+        if c:
+            cleaned.append(c)
+    return cleaned
 
 
 def _build_extractive_notes(
@@ -268,11 +289,15 @@ def _build_extractive_notes(
             ]
             combined_text = " ".join(s.get("text", "") for s in matching).strip()
             sentences = _extract_sentences(combined_text or chap.get("summary", ""), max_items=max_points)
-            box_line = sentences[0] if sentences else chap.get("title", "")
+            box_line = ""
+            for cand in sentences:
+                if not _TS_ONLY_RE.match(cand):
+                    box_line = cand[:160]
+                    break
             sections.append(
                 {
                     "heading": chap.get("title", "Lecture Section"),
-                    "box": box_line[:160],
+                    "box": box_line,
                     "start": c_start,
                     "time_str": chap.get("time_str", "00:00"),
                     "points": sentences or [f"Topic introduced at {chap.get('time_str', '00:00')}."],
@@ -357,13 +382,13 @@ def generate_lecture_study_notes(
     return _build_extractive_notes(title, segments, chapters, style)
 
 
-def generate_lecture_quiz(
+def generate_lecture_quiz_with_meta(
     video_id: str,
     title: str,
     segments: list[dict[str, Any]],
     chapters: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """Generates interactive multiple-choice quiz questions grounded in the lecture."""
+) -> tuple[list[dict[str, Any]], str, bool]:
+    """Generates quiz questions along with (source, is_fallback) metadata."""
     context_lines = [f"[{s.get('time_str', '00:00')}] {s.get('text', '')}" for s in (segments or [])[:20]]
     if context_lines:
         prompt = (
@@ -373,17 +398,23 @@ def generate_lecture_quiz(
             '"correct_index": 0, "explanation": str, "review_time_str": "MM:SS", "review_sec": 0}]}\n\n'
             + "\n".join(context_lines)
         )
-        raw, _provider = _call_llm(prompt, timeout_sec=15, json_mode=True)
+        raw, provider = _call_llm(prompt, timeout_sec=15, json_mode=True)
         if raw:
             try:
                 parsed = QuizPayloadModel.model_validate_json(_strip_code_fence(raw))
                 if parsed.quiz:
-                    return [q.model_dump() for q in parsed.quiz]
+                    items = []
+                    for q in parsed.quiz:
+                        d = q.model_dump()
+                        max_idx = max(0, len(d["options"]) - 1)
+                        d["correct_index"] = max(0, min(int(d["correct_index"]), max_idx))
+                        items.append(d)
+                    return items, f"{provider}_llm", False
             except (ValidationError, json.JSONDecodeError) as exc:
                 logger.warning("LLM quiz JSON validation failed (%s); using extractive fallback.", exc)
 
     # Honest lecture-grounded fallback (never serves a Binary Tree quiz for an unrelated topic!)
-    items: list[dict[str, Any]] = []
+    items = []
     source_chaps = chapters or []
     for idx, chap in enumerate(source_chaps[:4], 1):
         chap_title = chap.get("title", f"Section {idx}")
@@ -402,16 +433,27 @@ def generate_lecture_quiz(
                 "review_sec": float(chap.get("start_sec", 0.0)),
             }
         )
-    return items
+    return items, "extractive_fallback", True
 
 
-def generate_lecture_flashcards(
+def generate_lecture_quiz(
     video_id: str,
     title: str,
     segments: list[dict[str, Any]],
     chapters: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Generates concept flashcards grounded in the indexed lecture."""
+    """Generates interactive multiple-choice quiz questions grounded in the lecture."""
+    items, _, _ = generate_lecture_quiz_with_meta(video_id, title, segments, chapters)
+    return items
+
+
+def generate_lecture_flashcards_with_meta(
+    video_id: str,
+    title: str,
+    segments: list[dict[str, Any]],
+    chapters: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], str, bool]:
+    """Generates flashcards along with (source, is_fallback) metadata."""
     context_lines = [f"[{s.get('time_str', '00:00')}] {s.get('text', '')}" for s in (segments or [])[:20]]
     if context_lines:
         prompt = (
@@ -421,12 +463,12 @@ def generate_lecture_flashcards(
             '"time_str": "MM:SS", "seconds": 0}]}\n\n'
             + "\n".join(context_lines)
         )
-        raw, _provider = _call_llm(prompt, timeout_sec=15, json_mode=True)
+        raw, provider = _call_llm(prompt, timeout_sec=15, json_mode=True)
         if raw:
             try:
                 parsed = FlashcardsPayloadModel.model_validate_json(_strip_code_fence(raw))
                 if parsed.flashcards:
-                    return [c.model_dump() for c in parsed.flashcards]
+                    return [c.model_dump() for c in parsed.flashcards], f"{provider}_llm", False
             except (ValidationError, json.JSONDecodeError) as exc:
                 logger.warning("LLM flashcards JSON validation failed (%s); using extractive fallback.", exc)
 
@@ -442,6 +484,17 @@ def generate_lecture_flashcards(
                 "seconds": float(chap.get("start_sec", 0.0)),
             }
         )
+    return cards, "extractive_fallback", True
+
+
+def generate_lecture_flashcards(
+    video_id: str,
+    title: str,
+    segments: list[dict[str, Any]],
+    chapters: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Generates concept flashcards grounded in the indexed lecture."""
+    cards, _, _ = generate_lecture_flashcards_with_meta(video_id, title, segments, chapters)
     return cards
 
 

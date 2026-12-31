@@ -79,8 +79,11 @@ def adapt_notes_language(
         logger.warning("Groq not configured for translation to '%s'; returning English notes.", lang)
         return {**notes_data, "language": "en", "translation_fallback": True}
 
-    lang_desc = LANGUAGE_DESCRIPTIONS.get(lang, lang)
     raw_sections = notes_data.get("sections", [])
+    if not raw_sections:
+        return {**notes_data, "language": "en", "translation_fallback": True}
+
+    lang_desc = LANGUAGE_DESCRIPTIONS.get(lang, lang)
     payload_to_translate = {
         "summary": notes_data.get("summary", ""),
         "sections": [
@@ -105,7 +108,7 @@ def adapt_notes_language(
 
     try:
         model = os.getenv("GROQ_TRANSLATION_MODEL", GROQ_TRANSLATION_MODEL)
-        client = Groq(api_key=groq_key, timeout=25.0)
+        client = Groq(api_key=groq_key, timeout=18.0)
         resp = client.chat.completions.create(
             model=model,
             messages=[{"role": "user", "content": prompt}],
@@ -140,7 +143,9 @@ def adapt_notes_language(
             if s.get("box"):
                 rebuilt_md.append(f"> **KEY CONCEPT:** {s['box']}\n")
             for p in s.get("points", []):
-                rebuilt_md.append(f"- {p}")
+                clean_p = str(p).strip().lstrip("•·-↳ ").strip()
+                if clean_p:
+                    rebuilt_md.append(f"- {clean_p}")
             rebuilt_md.append("")
 
         code_snippet = notes_data.get("code_snippet", "")

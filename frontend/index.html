@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ChronoVideo — Time-Indexed Video Search &amp; Study Notes</title>
-  <meta name="description" content="Time-indexed lecture search, adaptive chapter clustering, synchronized transcripts, and ruled notebook PDF study notes for YouTube lectures, slides, and local media.">
+  <meta name="description" content="Time-indexed lecture search, adaptive chapter clustering, synchronized transcripts, interactive quizzes, flashcards, and ruled notebook PDF study notes for YouTube lectures, slides, and local media.">
   <meta name="theme-color" content="#171717">
   <meta property="og:title" content="ChronoVideo — Time-Indexed Video Search">
   <meta property="og:description" content="Search inside technical lectures by concept, jump to the exact second, and export ruled notebook study notes.">
@@ -12,14 +12,14 @@
   <meta property="og:url" content="https://chronovideo-3u7t.vercel.app">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="ChronoVideo — Time-Indexed Video Search">
-  <meta name="twitter:description" content="Hybrid lecture search, chapter clustering, and ruled notebook PDF export.">
+  <meta name="twitter:description" content="Hybrid lecture search, chapter clustering, quizzes, flashcards, and ruled notebook PDF export.">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23d97757'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23ffffff' stroke-width='2.5'/%3E%3Cpolyline points='16,10 16,16 20,18' fill='none' stroke='%23ffffff' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Kalam:wght@400;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Kalam:wght@400;700&family=Noto+Sans+Devanagari:wght@400;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v=1.2.0">
 </head>
 <body>
 
@@ -27,8 +27,8 @@
 
     <!-- TOP NAVIGATION -->
     <header class="top-nav" role="banner">
-      <div style="display:flex; align-items:center; gap:10px;">
-        <div class="brand-box" onclick="showLandingView()">
+      <div class="nav-left">
+        <div class="brand-box" role="button" tabindex="0" aria-label="ChronoVideo home" onclick="showLandingView()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();showLandingView();}">
           <div class="brand-icon">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
               <circle cx="12" cy="12" r="10"></circle>
@@ -37,7 +37,7 @@
           </div>
           <span class="brand-title">ChronoVideo</span>
         </div>
-        <button class="btn-nav" id="btn-back-home" aria-label="Back to home" onclick="showLandingView()" style="display:none; font-size:11.5px; height:28px; padding:0 10px;">
+        <button class="btn-nav" id="btn-back-home" type="button" aria-label="Back to home" onclick="showLandingView()" style="display:none; font-size:11.5px; height:28px; padding:0 10px;">
           ← Home
         </button>
       </div>
@@ -50,55 +50,54 @@
             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           </svg>
         </div>
-        <input 
-          type="text" 
-          id="video-url-input" aria-label="YouTube lecture URL" 
-          class="url-input" 
-          placeholder="Paste a YouTube link..." 
+        <input
+          type="text"
+          id="video-url-input"
+          aria-label="YouTube lecture URL"
+          class="url-input"
+          placeholder="Paste a YouTube link..."
           onkeydown="if(event.key==='Enter') indexCurrentVideo()"
         >
-        <button class="btn-index" id="btn-index" aria-label="Open and index YouTube lecture" onclick="indexCurrentVideo()">
+        <button class="btn-index" id="btn-index" type="button" aria-label="Open and index YouTube lecture" onclick="indexCurrentVideo()">
           Open
         </button>
       </div>
 
       <!-- Right Actions -->
       <div class="nav-actions">
-        <button class="btn-nav nav-btn-featured" onclick="openLibraryModal()">
+        <button class="btn-nav nav-btn-featured" type="button" onclick="openLibraryModal()">
           <span class="desktop-only-inline">Featured </span><span>Lectures</span>
         </button>
 
-        <button class="btn-nav nav-btn-upload" onclick="document.getElementById('nav-file-input').click()">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:2px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+        <button class="btn-nav nav-btn-upload" type="button" onclick="document.getElementById('nav-file-input').click()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
           <span>Upload<span class="desktop-only-inline"> File</span></span>
         </button>
-        <input type="file" id="nav-file-input" style="display:none;" accept=".pdf,.mp3,.wav,.m4a,.mp4,.mkv,.webm" onchange="if(this.files.length) handleLectureFileUpload(this.files[0])">
+        <input type="file" id="nav-file-input" style="display:none;" accept=".pdf,.mp3,.wav,.m4a,.mp4,.mkv,.webm,.aac,.flac,.ogg" onchange="if(this.files.length){handleLectureFileUpload(this.files[0]);this.value='';}">
 
-        <button class="btn-nav" id="btn-export-top" onclick="downloadRuledNotesPdf()" style="display:none;" title="Download Ruled Notebook PDF">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:2px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+        <button class="btn-nav" id="btn-export-top" type="button" onclick="downloadRuledNotesPdf()" style="display:none;" title="Download Ruled Notebook PDF">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
           <span><span class="desktop-only-inline">Ruled </span>PDF</span>
         </button>
 
-        <div class="status-pill">
-          <span class="status-dot"></span>
+        <div class="status-pill" id="status-pill" role="status" aria-live="polite">
+          <span class="status-dot" id="status-dot"></span>
           <span id="index-stat" class="desktop-only-inline">Ready</span>
         </div>
       </div>
     </header>
 
-    <!-- 1. LANDING & SEARCH HERO VIEW (Default view on initial open) -->
+    <!-- 1. LANDING & SEARCH HERO VIEW -->
     <section class="landing-container" id="view-landing">
-      <!-- Active video resume banner if user navigated back to Home -->
-      <div id="active-session-banner" style="display:none;" onclick="showWorkspaceView()">
+      <div id="active-session-banner" role="button" tabindex="0" style="display:none;" onclick="showWorkspaceView()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();showWorkspaceView();}">
         <span class="active-pulse-dot"></span>
         <span id="active-banner-text">Continue watching</span>
         <span style="color:var(--accent); font-weight:500; margin-left:6px;">Open →</span>
       </div>
 
-      <!-- Lecture Intelligence Badge -->
       <div class="hero-badge">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
-        <span>Lecture Intelligence & Handwritten Notes</span>
+        <span>Lecture Intelligence &amp; Handwritten Notes</span>
       </div>
 
       <h1 class="hero-title">
@@ -107,16 +106,16 @@
       </h1>
 
       <p class="hero-sub">
-        Paste any YouTube lecture or drop your professor's slides. Find the exact timestamp you need, with instant notebook-style study notes.
+        Paste any YouTube lecture or drop your professor's slides. Find the exact timestamp you need, with instant notebook-style study notes, quizzes, and flashcards.
       </p>
 
       <!-- Source Switcher Tabs -->
-      <div class="landing-tabs">
-        <button class="landing-tab active" id="landing-tab-url" onclick="switchLandingMode('url')">
+      <div class="landing-tabs" role="tablist" aria-label="Lecture source">
+        <button class="landing-tab active" id="landing-tab-url" type="button" role="tab" aria-selected="true" onclick="switchLandingMode('url')">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
           <span>YouTube<span class="desktop-only-inline"> Lecture</span></span>
         </button>
-        <button class="landing-tab" id="landing-tab-file" onclick="switchLandingMode('file')">
+        <button class="landing-tab" id="landing-tab-file" type="button" role="tab" aria-selected="false" onclick="switchLandingMode('file')">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
           <span>Upload<span class="desktop-only-inline"> File (PDF / MP4 / MP3)</span></span>
         </button>
@@ -130,14 +129,15 @@
             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           </svg>
         </div>
-        <input 
-          type="text" 
-          id="hero-url-input" aria-label="Paste a YouTube lecture link" 
-          class="hero-search-input" 
-          placeholder="Paste a YouTube lecture link..." 
+        <input
+          type="text"
+          id="hero-url-input"
+          aria-label="Paste a YouTube lecture link"
+          class="hero-search-input"
+          placeholder="Paste a YouTube lecture link..."
           onkeydown="if(event.key==='Enter') indexFromHero()"
         >
-        <button class="btn-hero-submit" id="btn-hero-submit" aria-label="Open lecture" onclick="indexFromHero()">
+        <button class="btn-hero-submit" id="btn-hero-submit" type="button" aria-label="Open lecture" onclick="indexFromHero()">
           <span>Open</span>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"></polyline></svg>
         </button>
@@ -164,42 +164,53 @@
       </div>
 
       <!-- Mode 2: Offline File Dropzone -->
-      <div class="hero-upload-card" id="landing-file-box" role="button" tabindex="0" aria-label="Upload PDF, audio, or video lecture file" style="display:none;" onclick="document.getElementById('landing-file-input').click()" ondragover="event.preventDefault(); this.classList.add('dragover');" ondragleave="this.classList.remove('dragover');" ondrop="event.preventDefault(); this.classList.remove('dragover'); if(event.dataTransfer.files.length) handleLectureFileUpload(event.dataTransfer.files[0]);">
-        <input type="file" id="landing-file-input" style="display:none;" accept=".pdf,.mp3,.wav,.m4a,.mp4,.mkv,.webm" onchange="if(this.files.length) handleLectureFileUpload(this.files[0])">
+      <div
+        class="hero-upload-card"
+        id="landing-file-box"
+        role="button"
+        tabindex="0"
+        aria-label="Upload PDF, audio, or video lecture file (max 50 MB)"
+        style="display:none;"
+        onclick="document.getElementById('landing-file-input').click()"
+        onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();document.getElementById('landing-file-input').click();}"
+        ondragover="event.preventDefault(); this.classList.add('dragover');"
+        ondragleave="this.classList.remove('dragover');"
+        ondrop="event.preventDefault(); this.classList.remove('dragover'); if(event.dataTransfer.files.length) handleLectureFileUpload(event.dataTransfer.files[0]);"
+      >
+        <input type="file" id="landing-file-input" style="display:none;" accept=".pdf,.mp3,.wav,.m4a,.mp4,.mkv,.webm,.aac,.flac,.ogg" onchange="if(this.files.length){handleLectureFileUpload(this.files[0]);this.value='';}">
         <div class="upload-icon-circle">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
         </div>
-        <div style="font-weight:600; font-size:14px; color:var(--text-1); margin-bottom:4px;">Click or drag & drop lecture file here</div>
-        <div style="font-size:12px; color:var(--text-3);">Supports PDF Slides (.pdf), Video (.mp4, .mkv, .webm), Audio (.mp3, .wav, .m4a)</div>
+        <div style="font-weight:600; font-size:14px; color:var(--text-1); margin-bottom:4px;">Click or drag &amp; drop lecture file here</div>
+        <div style="font-size:12px; color:var(--text-3);">PDF Slides (.pdf), Video (.mp4, .mkv, .webm), Audio (.mp3, .wav, .m4a) • Max 50 MB</div>
       </div>
 
       <!-- Upload Progress Indicator -->
       <div id="landing-upload-progress" style="display:none; width:100%; max-width:680px; margin-top:14px; padding:18px; background:var(--bg-panel); border:1px solid var(--border-default); border-radius:12px; text-align:center;">
-        <div style="width:24px; height:24px; border:2.5px solid var(--accent); border-top-color:transparent; border-radius:50%; margin:0 auto 10px; animation:spinNotes 0.8s linear infinite;"></div>
+        <div class="inline-spinner"></div>
         <div id="upload-status-text" style="font-weight:500; font-size:13px; color:var(--text-1);">Processing lecture file...</div>
-        <div style="font-size:11.5px; color:var(--text-3); margin-top:3px;">Speech recognition (Groq Whisper) / PDF slide extraction in progress</div>
+        <div style="font-size:11.5px; color:var(--text-3); margin-top:3px;">Speech recognition (Groq Whisper API) / PDF slide extraction in progress</div>
       </div>
 
-      <!-- Clean, modest bottom note on lower side -->
-      <div class="landing-footer-note" style="width:100%; max-width:680px; margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--border-subtle); display:flex; justify-content:space-between; align-items:center; font-size:12px; color:var(--text-3); flex-wrap:wrap; gap:12px;">
+      <!-- Bottom note -->
+      <div class="landing-footer-note">
         <span>Works with technical lectures, coding tutorials, and courses.</span>
-        <div style="display:flex; gap:16px;">
+        <div style="display:flex; gap:14px; flex-wrap:wrap; justify-content:center;">
           <span>Chapter timeline</span>
           <span>•</span>
           <span>Interactive transcript</span>
           <span>•</span>
-          <span>Study notes</span>
+          <span>Study notes, Quiz &amp; Flashcards</span>
         </div>
       </div>
-
     </section>
 
-    <!-- 2. WORKSPACE VIEW (Video Player + Transcript + Search & Q&A) -->
+    <!-- 2. WORKSPACE VIEW -->
     <main class="workspace" id="view-workspace" style="display: none;">
 
       <!-- LEFT: VIDEO & CHAPTERS -->
       <section class="video-column">
-        
+
         <div class="player-box">
           <div id="player-box-inner" style="position:relative; width:100%; height:100%;">
             <div id="yt-player-container"></div>
@@ -209,7 +220,7 @@
         <!-- Video Metadata -->
         <div class="video-meta-section">
           <div class="video-title-row">
-            <div>
+            <div style="min-width:0; flex:1;">
               <h1 class="video-title-text" id="display-title">Lecture Video</h1>
               <div class="video-meta-sub">
                 <span class="author-name" id="display-author"></span>
@@ -219,16 +230,19 @@
             </div>
 
             <div class="video-action-row">
-              <button class="btn-action" title="Copy Current Timestamp URL" onclick="copyCurrentPlaybackUrl()">
+              <button class="btn-action" type="button" title="Copy Current Timestamp URL" onclick="copyCurrentPlaybackUrl()">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                 <span>Copy Link</span>
               </button>
-              <button class="btn-action" title="Open on YouTube" onclick="openExternalYouTube()">
+              <button class="btn-action" type="button" title="Open on YouTube" onclick="openExternalYouTube()">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
-                <span>YouTube ↗</span>
+                <span id="external-link-label">YouTube ↗</span>
               </button>
             </div>
           </div>
+
+          <!-- Honest Fallback / Transcript Warning Banner -->
+          <div id="lecture-warning-banner" class="warning-banner" role="alert" style="display:none;"></div>
 
           <!-- Chapters -->
           <div class="chapters-area">
@@ -244,30 +258,37 @@
 
       <!-- RIGHT: WORKSPACE TABS -->
       <aside class="workspace-column">
-        
+
         <div class="tab-bar" role="tablist" aria-label="Workspace panels">
-          <button class="tab-button active" id="tab-transcript-btn" role="tab" aria-controls="view-transcript" aria-selected="true" onclick="switchTab('transcript')">
+          <button class="tab-button active" id="tab-transcript-btn" type="button" role="tab" aria-controls="view-transcript" aria-selected="true" onclick="switchTab('transcript')">
             <span>Transcript</span>
           </button>
-          <button class="tab-button" id="tab-search-btn" role="tab" aria-controls="view-search" aria-selected="false" onclick="switchTab('search')">
+          <button class="tab-button" id="tab-search-btn" type="button" role="tab" aria-controls="view-search" aria-selected="false" onclick="switchTab('search')">
             <span>Search</span>
           </button>
-          <button class="tab-button" id="tab-notes-btn" role="tab" aria-controls="view-notes" aria-selected="false" onclick="switchTab('notes')">
+          <button class="tab-button" id="tab-notes-btn" type="button" role="tab" aria-controls="view-notes" aria-selected="false" onclick="switchTab('notes')">
             <span>Notes</span>
+          </button>
+          <button class="tab-button" id="tab-quiz-btn" type="button" role="tab" aria-controls="view-quiz" aria-selected="false" onclick="switchTab('quiz')">
+            <span>Quiz</span>
+          </button>
+          <button class="tab-button" id="tab-flashcards-btn" type="button" role="tab" aria-controls="view-flashcards" aria-selected="false" onclick="switchTab('flashcards')">
+            <span>Cards</span>
           </button>
         </div>
 
         <!-- TAB 1: TRANSCRIPT -->
-        <div class="tab-body active" id="view-transcript">
+        <div class="tab-body active" id="view-transcript" role="tabpanel" aria-labelledby="tab-transcript-btn">
           <div class="transcript-top-bar">
-            <input 
-              type="text" 
-              class="transcript-search-input" 
-              id="transcript-filter" aria-label="Search transcript" 
-              placeholder="Search transcript..." 
+            <input
+              type="text"
+              class="transcript-search-input"
+              id="transcript-filter"
+              aria-label="Search transcript"
+              placeholder="Search transcript..."
               oninput="filterTranscript(this.value)"
             >
-            <button class="btn-action" id="btn-autoscroll" onclick="toggleAutoScroll()">
+            <button class="btn-action" id="btn-autoscroll" type="button" onclick="toggleAutoScroll()">
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="7 13 12 18 17 13"></polyline><polyline points="7 6 12 11 17 6"></polyline></svg>
               <span>Auto-scroll</span>
             </button>
@@ -276,8 +297,7 @@
         </div>
 
         <!-- TAB 2: SEARCH -->
-        <div class="tab-body" id="view-search">
-          <!-- Top Search Input Bar with Autocomplete -->
+        <div class="tab-body" id="view-search" role="tabpanel" aria-labelledby="tab-search-btn">
           <div class="search-top-bar">
             <div class="search-input-wrapper">
               <div class="search-input-icon">
@@ -286,24 +306,25 @@
                   <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                 </svg>
               </div>
-              <input 
-                type="text" 
-                id="query-input" aria-label="Ask a question or search concepts" 
-                class="search-text-input" 
-                placeholder="Ask a question or search concepts..." 
+              <input
+                type="text"
+                id="query-input"
+                aria-label="Ask a question or search concepts"
+                class="search-text-input"
+                placeholder="Ask a question or search concepts..."
                 autocomplete="off"
                 oninput="handleQueryInput(this.value)"
                 onkeydown="handleQueryKeydown(event)"
                 onfocus="handleQueryFocus()"
               >
-              <button class="btn-chat-send" id="btn-ask" aria-label="Ask question" onclick="sendSearchQuery()">
+              <button class="btn-chat-send" id="btn-ask" type="button" aria-label="Ask question" onclick="sendSearchQuery()">
                 <span>Ask</span>
               </button>
 
               <!-- Live Autocomplete Popover -->
               <div class="autocomplete-popover" id="autocomplete-popover" style="display: none;">
                 <div class="popover-header">
-                  <span id="popover-title">Suggested questions & topics</span>
+                  <span id="popover-title">Suggested questions &amp; topics</span>
                   <span class="popover-hint">↑↓ navigate • ↵ select • Esc</span>
                 </div>
                 <div class="popover-list" id="autocomplete-list"></div>
@@ -311,121 +332,73 @@
             </div>
           </div>
 
-          <!-- Fast Topic Pills Strip -->
           <div class="topic-pills-bar" id="topic-pills-bar"></div>
 
           <div class="chat-view-scroll" id="chat-stream">
             <div class="chat-empty-state" id="chat-empty-state">
               <span style="font-weight:600; color:var(--text-1); font-size:13.5px;">Ask a question or explore topics</span>
               <span style="font-size:12px; color:var(--text-3); max-width:340px;">Select a question below or search above to jump directly to that part of the video.</span>
-
               <div class="example-queries" id="example-queries-box"></div>
             </div>
           </div>
         </div>
 
         <!-- TAB 3: NOTES & HANDWRITTEN NOTEBOOK -->
-        <div class="tab-body" id="view-notes">
-          <!-- Sticky Notes Toolbar -->
+        <div class="tab-body" id="view-notes" role="tabpanel" aria-labelledby="tab-notes-btn">
           <div class="notes-toolbar noprint">
-            <!-- Row 1: Style Pills -->
             <div class="notes-styles-row">
-              <button class="notes-style-pill active" id="pill-style-detailed" onclick="switchNotesStyle('detailed')">
+              <button class="notes-style-pill active" id="pill-style-detailed" type="button" onclick="switchNotesStyle('detailed')">
                 <span>🧠</span>
                 <span>Detailed Notes</span>
               </button>
-              <button class="notes-style-pill" id="pill-style-asis" onclick="switchNotesStyle('asis')">
+              <button class="notes-style-pill" id="pill-style-asis" type="button" onclick="switchNotesStyle('asis')">
                 <span>🎙️</span>
                 <span>As Teacher Said</span>
               </button>
-              <button class="notes-style-pill" id="pill-style-short" onclick="switchNotesStyle('short')">
+              <button class="notes-style-pill" id="pill-style-short" type="button" onclick="switchNotesStyle('short')">
                 <span>⚡</span>
                 <span>Short Notes</span>
               </button>
             </div>
 
-            <!-- Row 2: View Switcher, Language Selector & Action Buttons -->
             <div class="notes-controls-row">
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                 <div class="notes-view-segmented">
-                  <button class="active" id="btn-view-paper" onclick="switchNotesView('paper')">
+                  <button class="active" id="btn-view-paper" type="button" onclick="switchNotesView('paper')">
                     <span>📝</span>
                     <span>Notebook Paper</span>
                   </button>
-                  <button id="btn-view-tech" onclick="switchNotesView('tech')">
+                  <button id="btn-view-tech" type="button" onclick="switchNotesView('tech')">
                     <span>💻</span>
                     <span>Clean Tech</span>
                   </button>
                 </div>
 
-                <!-- Language Dropdown Pill (Default: English) -->
+                <!-- Language Dropdown -->
                 <div class="lang-selector-wrapper">
-                  <button class="notes-action-btn" id="btn-lang-selector" onclick="toggleLangDropdown(event)" title="Select note language (Default: English)">
+                  <button class="notes-action-btn" id="btn-lang-selector" type="button" aria-haspopup="menu" aria-expanded="false" onclick="toggleLangDropdown(event)" title="Select note language (Default: English)">
                     <span>🌐</span>
                     <span id="current-lang-text">English</span>
                     <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
                   </button>
-                  <div class="lang-dropdown-menu" id="lang-dropdown-menu" role="menu" aria-label="Select notes language" style="display:none;">
-                    <div class="lang-opt-item active" data-lang="en" onclick="selectNotesLanguage('en', 'English')">
-                      <span>🇬🇧</span>
-                      <span style="flex:1;">English</span>
-                      <span class="lang-badge">Default</span>
-                    </div>
-                    <div class="lang-opt-item" data-lang="hinglish" onclick="selectNotesLanguage('hinglish', 'Hinglish')">
-                      <span>🇮🇳</span>
-                      <span style="flex:1;">Hinglish</span>
-                      <span class="lang-badge" style="background:rgba(217,119,87,0.15);color:var(--accent);">Popular</span>
-                    </div>
-                    <div class="lang-opt-item" data-lang="hi" onclick="selectNotesLanguage('hi', 'हिन्दी (Hindi)')">
-                      <span>🇮🇳</span>
-                      <span style="flex:1;">हिन्दी (Hindi)</span>
-                    </div>
-                    <div class="lang-opt-item" data-lang="es" onclick="selectNotesLanguage('es', 'Español (Spanish)')">
-                      <span>🇪🇸</span>
-                      <span style="flex:1;">Español</span>
-                    </div>
-                    <div class="lang-opt-item" data-lang="fr" onclick="selectNotesLanguage('fr', 'Français (French)')">
-                      <span>🇫🇷</span>
-                      <span style="flex:1;">Français</span>
-                    </div>
-                    <div class="lang-opt-item" data-lang="de" onclick="selectNotesLanguage('de', 'Deutsch (German)')">
-                      <span>🇩🇪</span>
-                      <span style="flex:1;">Deutsch</span>
-                    </div>
-                    <div class="lang-opt-item" data-lang="ja" onclick="selectNotesLanguage('ja', '日本語 (Japanese)')">
-                      <span>🇯🇵</span>
-                      <span style="flex:1;">日本語</span>
-                    </div>
-                    <div class="lang-opt-item" data-lang="bn" onclick="selectNotesLanguage('bn', 'বাংলা (Bengali)')">
-                      <span>🇮🇳</span>
-                      <span style="flex:1;">বাংলা (Bengali)</span>
-                    </div>
-                    <div class="lang-opt-item" data-lang="ta" onclick="selectNotesLanguage('ta', 'தமிழ் (Tamil)')">
-                      <span>🇮🇳</span>
-                      <span style="flex:1;">தமிழ் (Tamil)</span>
-                    </div>
-                    <div class="lang-opt-item" data-lang="te" onclick="selectNotesLanguage('te', 'తెలుగు (Telugu)')">
-                      <span>🇮🇳</span>
-                      <span style="flex:1;">తెలుగు (Telugu)</span>
-                    </div>
-                  </div>
+                  <div class="lang-dropdown-menu" id="lang-dropdown-menu" role="menu" aria-label="Select notes language" style="display:none;"></div>
                 </div>
               </div>
 
               <div class="notes-actions-group">
-                <button class="notes-action-btn primary" id="btn-export-pdf" onclick="downloadRuledNotesPdf()" title="Download Ruled Notebook PDF">
+                <button class="notes-action-btn primary" id="btn-export-pdf" type="button" onclick="downloadRuledNotesPdf()" title="Download Ruled Notebook PDF">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
                   <span>Ruled PDF</span>
                 </button>
-                <button class="notes-action-btn" onclick="printNotes()" title="Print or save as PDF">
+                <button class="notes-action-btn" type="button" onclick="printNotes()" title="Print or save as PDF">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7"></path><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
                   <span>Print</span>
                 </button>
-                <button class="notes-action-btn" onclick="downloadNotesMarkdown()" title="Download Markdown (.md)">
+                <button class="notes-action-btn" type="button" onclick="downloadNotesMarkdown()" title="Download Markdown (.md)">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                   <span>.md</span>
                 </button>
-                <button class="notes-action-btn" onclick="copyNotesToClipboard()" title="Copy to clipboard">
+                <button class="notes-action-btn" type="button" onclick="copyNotesToClipboard()" title="Copy to clipboard">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                   <span>Copy</span>
                 </button>
@@ -433,18 +406,52 @@
             </div>
           </div>
 
-          <!-- Notes Scrollable View Area -->
+          <div id="notes-status-banner" class="notes-status-bar noprint" style="display:none;"></div>
+
           <div class="notes-view-scroll" id="notes-scroll-container">
-            <!-- Notebook Paper Container -->
             <div id="notes-paper-container">
-              <div style="padding: 40px 20px; text-align: center; color: var(--text-3);">
-                <div style="margin-bottom: 8px; font-weight: 500; color: var(--text-2);">Ready to generate lecture notes</div>
+              <div class="empty-inline-state">
+                <div style="margin-bottom: 6px; font-weight: 500; color: var(--text-2);">Ready to generate lecture notes</div>
                 <div style="font-size: 12px;">Choose a style above to generate handwritten or markdown notes.</div>
               </div>
             </div>
-
-            <!-- Clean Tech Container (hidden by default) -->
             <div id="notes-tech-container" class="notes-tech-view" style="display: none;"></div>
+          </div>
+        </div>
+
+        <!-- TAB 4: QUIZ -->
+        <div class="tab-body" id="view-quiz" role="tabpanel" aria-labelledby="tab-quiz-btn">
+          <div class="panel-top-bar">
+            <span class="panel-title">Lecture Quiz</span>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span id="quiz-score-pill" class="source-badge" style="display:none;"></span>
+              <button class="notes-action-btn" id="btn-refresh-quiz" type="button" onclick="loadQuiz(true)">Regenerate</button>
+            </div>
+          </div>
+          <div id="quiz-status-banner" class="notes-status-bar" style="display:none;"></div>
+          <div class="panel-scroll" id="quiz-container">
+            <div class="empty-inline-state">
+              <div style="margin-bottom: 6px; font-weight: 500; color: var(--text-2);">Test your understanding</div>
+              <div style="font-size: 12px;">Open this tab after loading a lecture to generate multiple-choice questions.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 5: FLASHCARDS -->
+        <div class="tab-body" id="view-flashcards" role="tabpanel" aria-labelledby="tab-flashcards-btn">
+          <div class="panel-top-bar">
+            <span class="panel-title">Concept Flashcards</span>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span id="flashcards-count-pill" class="source-badge" style="display:none;"></span>
+              <button class="notes-action-btn" id="btn-refresh-flashcards" type="button" onclick="loadFlashcards(true)">Regenerate</button>
+            </div>
+          </div>
+          <div id="flashcards-status-banner" class="notes-status-bar" style="display:none;"></div>
+          <div class="panel-scroll" id="flashcards-container">
+            <div class="empty-inline-state">
+              <div style="margin-bottom: 6px; font-weight: 500; color: var(--text-2);">Active recall flashcards</div>
+              <div style="font-size: 12px;">Open this tab after loading a lecture to study key concepts.</div>
+            </div>
           </div>
         </div>
 
@@ -455,11 +462,11 @@
   </div>
 
   <!-- SAMPLE VIDEOS MODAL -->
-  <div class="modal-overlay" id="library-modal" role="dialog" aria-modal="true" aria-label="Featured lectures" onclick="if(event.target===this) closeLibraryModal()">
+  <div class="modal-overlay" id="library-modal" role="dialog" aria-modal="true" aria-labelledby="library-modal-title" onclick="if(event.target===this) closeLibraryModal()">
     <div class="modal-box">
       <div class="modal-header">
-        <span style="font-weight:600; font-size:13.5px;">Featured Lectures</span>
-        <button class="btn-action" onclick="closeLibraryModal()">✕</button>
+        <span id="library-modal-title" style="font-weight:600; font-size:13.5px;">Featured Lectures</span>
+        <button class="btn-action" type="button" aria-label="Close featured lectures" onclick="closeLibraryModal()">✕</button>
       </div>
       <div class="modal-list" id="sample-lectures-list"></div>
     </div>
@@ -471,6 +478,6 @@
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"></script>
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=1.2.0"></script>
 </body>
 </html>

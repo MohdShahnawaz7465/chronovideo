@@ -104,3 +104,31 @@ def test_generate_pdf_study_notes_structure():
     assert res["source"] == "pdf_extraction"
     assert res["sections"][0]["time_str"] == "p.1"
     assert os.linesep or True
+
+
+def test_pdf_normalizes_double_bullets_and_skips_timestamp_boxes():
+    from backend.app.services.pdf_exporter import _is_meaningful_box, _normalize_point
+
+    assert _is_meaningful_box("") is False
+    assert _is_meaningful_box("00:04 - 01:38") is False
+    assert _is_meaningful_box("[02:15]") is False
+    assert _is_meaningful_box("Use a LIFO stack to reverse push order.") is True
+
+    assert _normalize_point("- · Double bullet point") == ("Double bullet point", False)
+    assert _normalize_point("↳ Sub step detail") == ("Sub step detail", True)
+    assert _normalize_point("• Simple bullet") == ("Simple bullet", False)
+
+
+def test_export_ruled_notebook_pdf_with_meta_returns_backend_and_flag(tmp_path):
+    from backend.app.services.pdf_exporter import export_ruled_notebook_pdf_with_meta
+
+    out_pdf = tmp_path / "meta.pdf"
+    backend, warn = export_ruled_notebook_pdf_with_meta(
+        output_pdf_path=str(out_pdf),
+        title="Gradient Descent",
+        summary="Alpha controls step size.",
+        sections=[{"time_str": "00:10", "heading": "Intro", "box": "00:00 - 00:10", "points": ["- · Clean point", "↳ Sub point"]}],
+    )
+    assert backend in ("chromium", "reportlab")
+    assert isinstance(warn, bool)
+    assert out_pdf.exists() and out_pdf.read_bytes().startswith(b"%PDF-")

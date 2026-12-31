@@ -110,10 +110,47 @@ def test_index_search_notes_and_pdf_export_end_to_end():
         pdf = client.post("/api/export-notes-pdf", json={"video_id": "test1234567", "style": "short"})
         assert pdf.status_code == 200
         assert pdf.headers["content-type"] == "application/pdf"
+        assert pdf.headers.get("x-pdf-backend") in ("chromium", "reportlab")
+        assert pdf.headers.get("x-pdf-unicode-warning") in ("0", "1")
         assert pdf.content.startswith(b"%PDF-")
+
+        quiz = client.post("/api/generate-quiz", json={"video_id": "test1234567", "style": "detailed"})
+        assert quiz.status_code == 200
+        assert quiz.json()["success"] is True
+        assert "source" in quiz.json() and "is_fallback" in quiz.json()
+        assert len(quiz.json()["quiz"]) >= 1
+
+        cards = client.post("/api/generate-flashcards", json={"video_id": "test1234567", "style": "detailed"})
+        assert cards.status_code == 200
+        assert cards.json()["success"] is True
+        assert "source" in cards.json() and "is_fallback" in cards.json()
+        assert len(cards.json()["flashcards"]) >= 1
 
 
 def test_sample_lectures_and_languages():
     assert len(client.get("/api/sample-lectures").json()) == 4
     langs = client.get("/api/languages").json()
     assert any(lang["code"] == "en" and lang.get("default") for lang in langs)
+
+
+def test_proxy_client_ip_helper():
+    from starlette.requests import Request
+
+    from backend.app import main as app_main
+
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/api/health",
+        "headers": [(b"x-forwarded-for", b"203.0.113.7, 10.0.0.1")],
+        "client": ("10.0.0.1", 12345),
+    }
+    req = Request(scope)
+    orig = app_main.TRUST_PROXY_HEADERS
+    try:
+        app_main.TRUST_PROXY_HEADERS = True
+        assert app_main._get_client_ip(req) == "203.0.113.7"
+        app_main.TRUST_PROXY_HEADERS = False
+        assert app_main._get_client_ip(req) == "10.0.0.1"
+    finally:
+        app_main.TRUST_PROXY_HEADERS = orig
