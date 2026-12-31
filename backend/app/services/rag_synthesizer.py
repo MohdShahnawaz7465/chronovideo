@@ -21,6 +21,7 @@ from ..config import (
     GROQ_TRANSLATION_MODEL,
     is_configured_key,
 )
+from .embeddings import get_configured_retrieval_method
 from .vector_db import vector_store
 
 logger = logging.getLogger("chronovideo.rag")
@@ -153,7 +154,7 @@ def _strip_code_fence(text: str) -> str:
 
 
 def synthesize_temporal_answer(video_id: str, query: str) -> dict[str, Any]:
-    """2-stage hybrid RAG: retrieves top chunks via hashed-vector + BM25, then synthesizes."""
+    """2-stage hybrid RAG: retrieves top chunks via semantic/hashed dense + BM25, then synthesizes."""
     top_chunks = vector_store.search_similar_moments(video_id, query, top_k=3)
     if not top_chunks:
         return {
@@ -164,8 +165,10 @@ def synthesize_temporal_answer(video_id: str, query: str) -> dict[str, Any]:
             "citations": [],
             "source": "empty",
             "is_fallback": True,
-            "retrieval_method": "hybrid_hash384_bm25",
+            "retrieval_method": get_configured_retrieval_method(),
         }
+
+    retrieval_method = top_chunks[0].get("retrieval_method", "hybrid_hash384_bm25")
 
     best_chunk = top_chunks[0]
     best_time = best_chunk.get("time_str", "00:00")
@@ -206,7 +209,7 @@ def synthesize_temporal_answer(video_id: str, query: str) -> dict[str, Any]:
         "citations": citations,
         "source": source,
         "is_fallback": is_fallback,
-        "retrieval_method": "hybrid_hash384_bm25",
+        "retrieval_method": retrieval_method,
     }
 
 

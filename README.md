@@ -46,7 +46,7 @@ flowchart LR
 
 | Capability | With API Key Configured | Without API Key / Offline |
 | --- | --- | --- |
-| **Vector + lexical search** | 384-dim deterministic BLAKE2b hashing + BM25 | Same (100% local & deterministic) |
+| **Vector + lexical search** | Gemini `gemini-embedding-001` (768-dim, L2-normalized) + BM25 (`hybrid_gemini_bm25`) | 384-dim deterministic BLAKE2b hashing + BM25 (`hybrid_hash384_bm25`) |
 | **Answer synthesis** | Gemini (`GEMINI_API_KEY`) → Groq fallback (`source: gemini_rag` / `groq_rag`) | Top-ranked transcript excerpt (`source: extractive_fallback`, `is_fallback: true`) |
 | **Study notes, quiz & flashcards** | LLM JSON validated with Pydantic | Grounded directly in indexed chapters/segments (`is_fallback: true`) |
 | **Language translation** | Groq (`GROQ_API_KEY`) with Pydantic validation | Returns English notes (`translation_fallback: true`) |
@@ -149,9 +149,9 @@ All tests run offline without live API keys or internet access.
 
 ## Known Limitations & Roadmap
 
-- **Retrieval model:** Current vector retrieval uses deterministic 384-dim BLAKE2b signed feature hashing + BM25 to stay lightweight on 512 MB free-tier hosts. Next milestone: pluggable dense neural embeddings (Gemini Embeddings or `sentence-transformers`).
+- **Retrieval model:** Uses real **Gemini Embeddings** (`gemini-embedding-001`, 768-dim) + BM25 when `GEMINI_API_KEY` is configured, and falls back transparently to deterministic 384-dim BLAKE2b feature hashing + BM25 when offline or without a key.
 - **Render free-tier persistence:** Ephemeral local disk resets `chroma_storage/` and `uploads/` on redeploy/sleep. Move to persistent disk / S3 + managed vector storage for durable multi-user state.
-- **UI wiring:** `/api/generate-quiz`, `/api/generate-flashcards`, and `/api/languages` are implemented on the backend; integrating interactive Quiz and Flashcard tabs + demo GIF preview into `frontend/` is next on the roadmap.
+- **Quiz & Flashcards:** Interactive `Quiz` and `Cards` tabs are wired in `frontend/`; adding demo GIF preview to README is next on the roadmap.
 - **ReportLab multi-script fonts:** Non-Latin scripts (Devanagari, Bengali, Tamil, Telugu, Japanese) render cleanly via Chromium/Noto Sans webfonts; adding bundled TTF fonts for ReportLab fallback is planned.
 
 ---

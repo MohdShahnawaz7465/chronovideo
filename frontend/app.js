@@ -1581,7 +1581,13 @@ function appendAiBubble(data) {
 
   const metaRow = document.createElement('div');
   metaRow.className = 'ai-meta-row';
-  metaRow.innerHTML = formatSourceBadge(data.source, Boolean(data.is_fallback));
+  let retrievalChip = '';
+  if (data.retrieval_method === 'hybrid_gemini_bm25') {
+    retrievalChip = '<span class="retrieval-badge is-semantic" title="Gemini semantic embeddings + BM25">Gemini Semantic</span>';
+  } else if (data.retrieval_method === 'hybrid_hash384_bm25') {
+    retrievalChip = '<span class="retrieval-badge" title="Deterministic BLAKE2b hashing + BM25 fallback">Hash + BM25</span>';
+  }
+  metaRow.innerHTML = `${formatSourceBadge(data.source, Boolean(data.is_fallback))}${retrievalChip}`;
   card.appendChild(metaRow);
 
   const body = document.createElement('div');

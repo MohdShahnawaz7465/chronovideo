@@ -95,6 +95,96 @@ def test_safe_collection_name():
     assert len(name) >= 3 and len(name) <= 63
     assert "/" not in name and "!" not in name
 
+    gem_name = safe_collection_name("abc12345678", namespace="gem768")
+    assert gem_name != safe_collection_name("abc12345678")
+    assert "gem768" in gem_name
+
+
+def test_gemini_embeddings_client_and_normalization():
+    from unittest.mock import MagicMock, patch
+
+    from backend.app.services.embeddings import embed_texts_gemini, l2_normalize
+
+    normed = l2_normalize([3.0, 4.0])
+    assert abs(normed[0] - 0.6) < 1e-6 and abs(normed[1] - 0.8) < 1e-6
+
+    # Missing key returns None safely
+    with patch.dict("os.environ", {"GEMINI_API_KEY": ""}, clear=False):
+        with patch("backend.app.services.embeddings.GEMINI_API_KEY", ""):
+            assert embed_texts_gemini(["hello"]) is None
+
+    # Valid response uses x-goog-api-key header (never query param) and normalizes output
+    fake_resp = MagicMock()
+    fake_resp.status_code = 200
+    fake_resp.json.return_value = {
+        "embeddings": [
+            {"values": [3.0, 4.0] + [0.0] * 126},
+            {"values": [0.0, 5.0] + [0.0] * 126},
+        ]
+    }
+    with (
+        patch.dict("os.environ", {"GEMINI_API_KEY": "real-test-key"}, clear=False),
+        patch("backend.app.services.embeddings.requests.post", return_value=fake_resp) as mock_post,
+    ):
+        vecs = embed_texts_gemini(["doc 1", "doc 2"], dim=128)
+        assert vecs is not None and len(vecs) == 2
+        assert len(vecs[0]) == 128
+        assert abs(math.sqrt(sum(x * x for x in vecs[0])) - 1.0) < 1e-6
+        call_url = mock_post.call_args.args[0]
+        call_headers = mock_post.call_args.kwargs["headers"]
+        assert "key=" not in call_url
+        assert call_headers["x-goog-api-key"] == "real-test-key"
+
+    # HTTP failure returns None cleanly
+    err_resp = MagicMock()
+    err_resp.status_code = 429
+    with (
+        patch.dict("os.environ", {"GEMINI_API_KEY": "real-test-key"}, clear=False),
+        patch("backend.app.services.embeddings.requests.post", return_value=err_resp),
+    ):
+        assert embed_texts_gemini(["doc 1"], dim=128) is None
+
+
+def test_vector_store_gemini_synonym_search_and_fallback(tmp_path):
+    from unittest.mock import patch
+
+    store = ChronoVectorStore(storage_dir=tmp_path / "chroma_gem")
+    # Chunks share ZERO exact keywords with the synonym query "vehicle steering"
+    chunks = [
+        {"chunk_id": "c1", "start_sec": 0.0, "end_sec": 30.0, "time_str": "00:00", "text": "How automobiles turn corners using rack and pinion."},
+        {"chunk_id": "c2", "start_sec": 30.0, "end_sec": 60.0, "time_str": "00:30", "text": "Sorting arrays quickly using recursive partitions."},
+    ]
+    gem_doc_vecs = [
+        [1.0, 0.0] + [0.0] * 126,  # automobile chunk
+        [0.0, 1.0] + [0.0] * 126,  # sorting chunk
+    ]
+    gem_query_vec = [0.99, 0.14] + [0.0] * 126  # synonym query close to c1
+
+    with (
+        patch("backend.app.services.vector_db.get_embedding_dim", return_value=128),
+        patch("backend.app.services.vector_db.embed_texts_gemini", return_value=gem_doc_vecs),
+        patch("backend.app.services.vector_db.embed_query_gemini", return_value=gem_query_vec),
+    ):
+        assert store.index_video_chunks("syn_vid_01", chunks) == 2
+        assert store.get_active_backend("syn_vid_01") == "hybrid_gemini_bm25"
+
+        results = store.search_similar_moments("syn_vid_01", "vehicle steering", top_k=2)
+        assert results[0]["chunk_id"] == "c1"
+        assert results[0]["retrieval_method"] == "hybrid_gemini_bm25"
+
+    # When Gemini query embedding fails, cleanly falls back to BLAKE2b + BM25
+    with (
+        patch("backend.app.services.vector_db.get_embedding_dim", return_value=128),
+        patch("backend.app.services.vector_db.embed_query_gemini", return_value=None),
+    ):
+        fb = store.search_similar_moments("syn_vid_01", "sorting arrays", top_k=2)
+        assert fb[0]["chunk_id"] == "c2"
+        assert fb[0]["retrieval_method"] == "hybrid_hash384_bm25"
+
+    if store.client is not None and hasattr(store.client, "clear_system_cache"):
+        store.client.clear_system_cache()
+    store.client = None
+
 
 def test_ttl_cache_and_rate_limiter():
     cache: TTLCache[str] = TTLCache(max_size=2, ttl_seconds=60)

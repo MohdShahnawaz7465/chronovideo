@@ -30,6 +30,8 @@ if load_dotenv is not None and ENV_FILE.exists():
 # External API keys & models
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip()
+GEMINI_EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001").strip()
+GEMINI_EMBEDDING_DIM = max(128, min(3072, int(os.getenv("GEMINI_EMBEDDING_DIM", "768"))))
 
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 GROQ_WHISPER_MODEL = os.getenv("GROQ_WHISPER_MODEL", "whisper-large-v3-turbo").strip()
@@ -63,7 +65,7 @@ CACHE_TTL_SECONDS = max(1, int(os.getenv("CACHE_TTL_SECONDS", "3600")))
 
 # Application metadata
 APP_TITLE = "ChronoVideo API"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 APP_DESCRIPTION = "Time-Indexed Multimodal Video Intelligence & Hybrid RAG Engine"
 
 

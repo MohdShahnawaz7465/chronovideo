@@ -27,6 +27,12 @@ from ..config import (
     is_configured_key,
 )
 from ..services.cache import TTLCache
+from ..services.embeddings import (
+    get_configured_retrieval_method,
+    get_embedding_dim,
+    get_embedding_model,
+    is_gemini_embeddings_enabled,
+)
 from ..services.file_processor import (
     AUDIO_EXTENSIONS,
     PDF_EXTENSIONS,
@@ -93,6 +99,7 @@ def _get_or_index_session(video_id: str) -> dict[str, Any]:
 
 
 def build_health_payload() -> dict[str, Any]:
+    gemini_emb = is_gemini_embeddings_enabled()
     return {
         "status": "ok",
         "service": "ChronoVideo API",
@@ -100,7 +107,8 @@ def build_health_payload() -> dict[str, Any]:
         "gemini_configured": is_configured_key(os.getenv("GEMINI_API_KEY", "").strip() or GEMINI_API_KEY),
         "groq_configured": is_configured_key(os.getenv("GROQ_API_KEY", "").strip() or GROQ_API_KEY),
         "pdf_backend": get_available_pdf_backend(),
-        "retrieval_method": "hybrid_hash384_bm25",
+        "retrieval_method": get_configured_retrieval_method(),
+        "embeddings_provider": f"{get_embedding_model()} ({get_embedding_dim()}d)" if gemini_emb else "blake2b_hash384",
     }
 
 
@@ -154,6 +162,7 @@ def index_lecture(req: IndexRequest):
             "source": cached.get("source", "cache"),
             "is_synthetic_fallback": bool(cached.get("is_synthetic_fallback", False)),
             "warning": cached.get("warning"),
+            "retrieval_method": vector_store.get_active_backend(vid),
         }
 
     data = fetch_video_transcript(vid)
@@ -185,6 +194,7 @@ def index_lecture(req: IndexRequest):
         "source": session["source"],
         "is_synthetic_fallback": session["is_synthetic_fallback"],
         "warning": session["warning"],
+        "retrieval_method": vector_store.get_active_backend(vid),
     }
 
 
@@ -263,6 +273,7 @@ def upload_lecture_file(file: UploadFile = File(...)):
             "file_url": metadata["file_url"],
             "source": "uploaded_file",
             "is_synthetic_fallback": False,
+            "retrieval_method": vector_store.get_active_backend(file_id),
         }
     except HTTPException:
         _safe_unlink(saved_path)

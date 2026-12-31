@@ -633,6 +633,26 @@
       display: flex;
       align-items: center;
       gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .retrieval-badge {
+      display: inline-flex;
+      align-items: center;
+      font-size: 10px;
+      font-weight: 500;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-3);
+      border: 1px solid var(--border-subtle);
+      white-space: nowrap;
+    }
+
+    .retrieval-badge.is-semantic {
+      background: rgba(59, 130, 246, 0.14);
+      color: #93c5fd;
+      border-color: rgba(59, 130, 246, 0.35);
     }
 
     .inline-ts-btn {
